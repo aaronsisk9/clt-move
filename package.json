@@ -1,0 +1,9 @@
+{
+  "name": "clt-move",
+  "private": true,
+  "description": "Lightweight tracker for Aaron and Alley's Sevierville to Charlotte move",
+  "scripts": {
+    "start": "python3 -m http.server 4173 --bind 127.0.0.1",
+    "build": "node -e \"require('fs').accessSync('index.html'); require('fs').accessSync('js/app.js'); require('fs').accessSync('js/seed.js'); require('fs').accessSync('css/styles.css'); console.log('static site ready')\""
+  }
+}
