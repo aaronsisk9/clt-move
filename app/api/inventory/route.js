@@ -29,7 +29,7 @@ export async function POST(request) {
   }
   const item = clip(body.item, LIMITS.title);
   if (!item) return badRequest("Item is required");
-  const decision = oneOf(body.decision || "Decide", MOVE_SEED.decisions);
+  const decision = oneOf(body.decision || "Pending", MOVE_SEED.decisions);
   const place = oneOf(body.place || "furniture", MOVE_SEED.places);
   if (!decision || !place) return badRequest("Invalid inventory fields");
   await ensureSeeded();

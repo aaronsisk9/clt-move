@@ -80,6 +80,9 @@
     if (state.ownerFilter !== "ALL" && !seed.owners.includes(state.ownerFilter)) {
       state.ownerFilter = "ALL";
     }
+    if (state.inventoryFilter !== "ALL" && !seed.decisions.includes(state.inventoryFilter)) {
+      state.inventoryFilter = "ALL";
+    }
     if (
       state.repairGateFilter !== "ALL" &&
       !seed.gates.some((gate) => gate.id === state.repairGateFilter)
@@ -341,7 +344,7 @@
     const isNew = !item;
     const current = item || {
       item: "",
-      decision: "Decide",
+      decision: "Pending",
       timing: "",
       notes: "",
       place: place || "furniture",
@@ -583,7 +586,7 @@
     const decision = item.decision;
     return (
       "<article class='inv" +
-      (decision === "Decide" ? " decide" : "") +
+      (decision === "Pending" ? " pending" : "") +
       "' data-inv='" +
       escapeHtml(item.id) +
       "'><div class='inv-row'><div><p class='title'></p><p class='meta timing'></p></div><label>Decision <select data-item='" +
@@ -618,7 +621,7 @@
     const blurb =
       place === "shed"
         ? "Keep, sell, and donate shed items on separate lines, plus tools and the zero-turn mower. Sort on mild dry days in Feb–Mar. Keep the zero-turn until near closing."
-        : "Move bedrooms, gym, non-desk office, and household furniture. Donate living room majority and the office desk. Dining is Move vs Sell. Tables, cabinets, and shelving each have separate move, sell, and donate lines.";
+        : "Choose Move, Sell, or Donate. Leave Pending until a choice is made. Donate living room majority and the office desk. Dining is still Move vs Sell. Tables, cabinets, and shelving each have separate move, sell, and donate lines.";
 
     main.innerHTML =
       "<section class='panel'><div class='week-head'><div><h2>" +
