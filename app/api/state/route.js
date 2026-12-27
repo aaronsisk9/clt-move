@@ -1,10 +1,10 @@
-import { getIdentity } from "../../../cursor/identity.js";
-import { actorName, getState, json } from "../../../lib/tracker.js";
+import { actorName, getState, json, requireViewer } from "../../../lib/tracker.js";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request) {
-  const identity = await getIdentity(request);
+  const identity = await requireViewer(request);
+  if (identity instanceof Response) return identity;
   const state = await getState();
   return json({
     ...state,

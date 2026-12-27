@@ -1,20 +1,39 @@
-import { getIdentity } from "../../../cursor/identity.js";
 import { sql } from "../../../lib/db.js";
-import { actorName, ensureSeeded, json, newId, touch } from "../../../lib/tracker.js";
+import { MOVE_SEED } from "../../../lib/seed.js";
+import {
+  LIMITS,
+  actorName,
+  badRequest,
+  clip,
+  ensureSeeded,
+  json,
+  newId,
+  oneOf,
+  requireViewer,
+  tooLong,
+  touch,
+  weekNumber,
+} from "../../../lib/tracker.js";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request) {
-  const identity = await getIdentity(request);
+  const identity = await requireViewer(request);
+  if (identity instanceof Response) return identity;
   const body = await request.json();
-  const title = String(body.title || "").trim();
-  if (!title) return json({ error: "Title is required" }, 400);
+  if (tooLong(body.title, LIMITS.title)) return badRequest("Title is too long");
+  const title = clip(body.title, LIMITS.title);
+  if (!title) return badRequest("Title is required");
+  const owner = oneOf(body.owner || "Both", MOVE_SEED.owners);
+  const category = oneOf(body.category || "Packing", MOVE_SEED.categories);
+  const week = weekNumber(body.week || 1);
+  if (!owner || !category || !week) return badRequest("Invalid task fields");
   await ensureSeeded();
   const id = newId("task");
   const by = actorName(identity);
   await sql(
     "insert into tasks (id, week, title, owner, category, status, updated_by) values ($1,$2,$3,$4,$5,'todo',$6)",
-    [id, Number(body.week) || 1, title, body.owner || "Both", body.category || "Packing", by],
+    [id, week, title, owner, category, by],
   );
   await touch(by);
   return json({ id });

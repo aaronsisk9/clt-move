@@ -1,20 +1,42 @@
-import { getIdentity } from "../../../cursor/identity.js";
 import { sql } from "../../../lib/db.js";
-import { actorName, ensureSeeded, json, newId, touch } from "../../../lib/tracker.js";
+import { MOVE_SEED } from "../../../lib/seed.js";
+import {
+  LIMITS,
+  actorName,
+  badRequest,
+  clip,
+  ensureSeeded,
+  json,
+  newId,
+  oneOf,
+  requireViewer,
+  tooLong,
+  touch,
+} from "../../../lib/tracker.js";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request) {
-  const identity = await getIdentity(request);
+  const identity = await requireViewer(request);
+  if (identity instanceof Response) return identity;
   const body = await request.json();
-  const item = String(body.item || "").trim();
-  if (!item) return json({ error: "Item is required" }, 400);
+  if (
+    tooLong(body.item, LIMITS.title) ||
+    tooLong(body.timing, LIMITS.timing) ||
+    tooLong(body.notes, LIMITS.notes)
+  ) {
+    return badRequest("Item text is too long");
+  }
+  const item = clip(body.item, LIMITS.title);
+  if (!item) return badRequest("Item is required");
+  const decision = oneOf(body.decision || "Decide", MOVE_SEED.decisions);
+  if (!decision) return badRequest("Invalid decision");
   await ensureSeeded();
   const id = newId("item");
   const by = actorName(identity);
   await sql(
     "insert into inventory (id, item, decision, timing, notes, updated_by) values ($1,$2,$3,$4,$5,$6)",
-    [id, item, body.decision || "Decide", body.timing || "", body.notes || "", by],
+    [id, item, decision, clip(body.timing, LIMITS.timing), clip(body.notes, LIMITS.notes), by],
   );
   await touch(by);
   return json({ id });

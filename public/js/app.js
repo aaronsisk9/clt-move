@@ -150,16 +150,25 @@
       "%'></i></div>";
   }
 
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function optionList(values, selected) {
     return values
       .map(
         (value) =>
           "<option value='" +
-          value +
+          escapeHtml(value) +
           "'" +
           (String(value) === String(selected) ? " selected" : "") +
           ">" +
-          value +
+          escapeHtml(value) +
           "</option>",
       )
       .join("");
@@ -181,9 +190,9 @@
             "<button type='button' class='chip" +
             (active === o ? " active" : "") +
             "' data-owner='" +
-            o +
+            escapeHtml(o) +
             "'>" +
-            (o === "ALL" ? "Everyone" : o) +
+            (o === "ALL" ? "Everyone" : escapeHtml(o)) +
             "</button>",
         )
         .join("") +
@@ -201,11 +210,11 @@
             "Week " + w.n + " · " + w.start + "–" + w.end + (w.blackout ? " · Blackout" : "");
           return (
             "<option value='" +
-            w.n +
+            escapeHtml(w.n) +
             "'" +
             (w.n === weekNum ? " selected" : "") +
             ">" +
-            label +
+            escapeHtml(label) +
             "</option>"
           );
         })
@@ -218,14 +227,14 @@
     return (
       "<div class='row-actions'>" +
       "<button type='button' class='text-btn' data-edit='" +
-      kind +
+      escapeHtml(kind) +
       "' data-id='" +
-      id +
+      escapeHtml(id) +
       "'>Edit</button>" +
       "<button type='button' class='text-btn danger' data-delete='" +
-      kind +
+      escapeHtml(kind) +
       "' data-id='" +
-      id +
+      escapeHtml(id) +
       "'>Delete</button>" +
       "</div>"
     );
@@ -236,7 +245,7 @@
     const current = task || { title: "", owner: "Both", category: "Packing", week: weekNum };
     return (
       "<form class='edit-form' data-form='task' data-id='" +
-      (task ? task.id : "") +
+      escapeHtml(task ? task.id : "") +
       "'>" +
       "<label>Task <input name='title' type='text' required maxlength='180' /></label>" +
       "<div class='form-grid'>" +
@@ -251,11 +260,11 @@
         .map(
           (w) =>
             "<option value='" +
-            w.n +
+            escapeHtml(w.n) +
             "'" +
             (Number(current.week) === w.n ? " selected" : "") +
             ">Week " +
-            w.n +
+            escapeHtml(w.n) +
             "</option>",
         )
         .join("") +
@@ -281,7 +290,7 @@
     };
     return (
       "<form class='edit-form' data-form='repair' data-id='" +
-      (repair ? repair.id : "") +
+      escapeHtml(repair ? repair.id : "") +
       "'>" +
       "<label>Repair <input name='title' type='text' required maxlength='180' /></label>" +
       "<div class='form-grid'>" +
@@ -313,7 +322,7 @@
     const current = item || { item: "", decision: "Decide", timing: "", notes: "" };
     return (
       "<form class='edit-form' data-form='inventory' data-id='" +
-      (item ? item.id : "") +
+      escapeHtml(item ? item.id : "") +
       "'>" +
       "<label>Item <input name='item' type='text' required maxlength='180' /></label>" +
       "<div class='form-grid'>" +
@@ -349,22 +358,18 @@
       "<article class='task" +
       (done ? " done" : "") +
       "' data-task-id='" +
-      task.id +
+      escapeHtml(task.id) +
       "'>" +
       "<input class='check' type='checkbox' data-task='" +
-      task.id +
+      escapeHtml(task.id) +
       "'" +
       (done ? " checked" : "") +
       " />" +
       "<div><p class='title'></p><div class='tags'>" +
-      "<span class='tag owner-" +
+      "<span class='tag owner owner-" +
       ownerClass(task.owner) +
-      "'>" +
-      task.owner +
-      "</span>" +
-      "<span class='tag'>" +
-      task.category +
-      "</span></div>" +
+      "'></span>" +
+      "<span class='tag category'></span></div>" +
       actionButtons("task", task.id) +
       "</div></article>"
     );
@@ -373,13 +378,18 @@
   function fillTitles(root) {
     root.querySelectorAll("[data-task-id]").forEach((card) => {
       const task = state.tasks.find((t) => t.id === card.getAttribute("data-task-id"));
-      if (task) card.querySelector(".title").textContent = task.title;
+      if (!task) return;
+      card.querySelector(".title").textContent = task.title;
+      card.querySelector(".owner").textContent = task.owner;
+      card.querySelector(".category").textContent = task.category;
     });
     root.querySelectorAll("[data-repair-id]").forEach((card) => {
       const repair = state.repairs.find((r) => r.id === card.getAttribute("data-repair-id"));
       if (!repair) return;
       card.querySelector(".title").textContent = repair.title;
       card.querySelector(".notes").textContent = repair.notes || "";
+      card.querySelector(".owner").textContent = repair.owner;
+      card.querySelector(".materials").textContent = repair.materials;
     });
     root.querySelectorAll("[data-inv]").forEach((card) => {
       const item = state.inventory.find((i) => i.id === card.getAttribute("data-inv"));
@@ -424,7 +434,7 @@
       " – " +
       week.end +
       ", 2027 · " +
-      week.theme +
+      escapeHtml(week.theme) +
       "</p></div></div>" +
       (week.blackout
         ? "<div class='banner'>Blackout March 6–14 is the only pause. Keep packing light and enjoy the time off.</div>"
@@ -468,20 +478,16 @@
       "<article class='repair" +
       (done ? " done" : "") +
       "' data-repair-id='" +
-      repair.id +
+      escapeHtml(repair.id) +
       "'>" +
       "<input class='check' type='checkbox' data-repair='" +
-      repair.id +
+      escapeHtml(repair.id) +
       "'" +
       (done ? " checked" : "") +
       " />" +
-      "<div><p class='title'></p><p class='notes'></p><div class='tags'><span class='tag owner-" +
+      "<div><p class='title'></p><p class='notes'></p><div class='tags'><span class='tag owner owner-" +
       ownerClass(repair.owner) +
-      "'>" +
-      repair.owner +
-      "</span><span class='tag'>" +
-      repair.materials +
-      "</span><span class='tag'>" +
+      "'></span><span class='tag materials'></span><span class='tag'>" +
       (done ? "Done" : "Open") +
       "</span></div>" +
       actionButtons("repair", repair.id) +
@@ -502,9 +508,9 @@
           "<button type='button' class='chip" +
           (state.repairGateFilter === g ? " active" : "") +
           "' data-gate='" +
-          g +
+          escapeHtml(g) +
           "'>" +
-          label +
+          escapeHtml(label) +
           "</button>"
         );
       })
@@ -515,9 +521,9 @@
         const items = state.repairs.filter((r) => r.gate === gate.id);
         return (
           "<div class='gate'><h3>" +
-          gate.label +
+          escapeHtml(gate.label) +
           "</h3><p class='meta'>" +
-          gate.blurb +
+          escapeHtml(gate.blurb) +
           "</p></div><div class='repair-list'>" +
           items.map((r) => repairCard(r)).join("") +
           "</div>"
@@ -534,7 +540,7 @@
       "<div class='add-block'><h3>Add a repair</h3>" +
       repairForm(null) +
       "</div>" +
-      "<div class='punch'><h3>Repair add-on log</h3><p class='meta'>Punch-list items that show up after Week 1.</p><textarea id='punch-list' placeholder='Add notes for Dave H.…'></textarea></div>" +
+      "<div class='punch'><h3>Repair add-on log</h3><p class='meta'>Punch-list items that show up after Week 1.</p><textarea id='punch-list' maxlength='4000' placeholder='Add notes for Dave H.…'></textarea></div>" +
       "</section>";
     fillTitles(main);
     const punch = document.getElementById("punch-list");
@@ -550,9 +556,9 @@
       "<article class='inv" +
       (decision === "Decide" ? " decide" : "") +
       "' data-inv='" +
-      item.id +
+      escapeHtml(item.id) +
       "'><div class='inv-row'><div><p class='title'></p><p class='meta timing'></p></div><label>Decision <select data-item='" +
-      item.id +
+      escapeHtml(item.id) +
       "'>" +
       optionList(seed.decisions, decision) +
       "</select></label></div><p class='notes'></p>" +
@@ -569,9 +575,9 @@
           "<button type='button' class='chip" +
           (state.inventoryFilter === d ? " active" : "") +
           "' data-decision='" +
-          d +
+          escapeHtml(d) +
           "'>" +
-          (d === "ALL" ? "All items" : d) +
+          (d === "ALL" ? "All items" : escapeHtml(d)) +
           "</button>",
       )
       .join("");
