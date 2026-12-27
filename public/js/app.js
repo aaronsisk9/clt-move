@@ -74,6 +74,15 @@
   async function refresh(keepEditing) {
     const data = await api("/api/state");
     seed = data.catalog;
+    if (state.ownerFilter !== "ALL" && !seed.owners.includes(state.ownerFilter)) {
+      state.ownerFilter = "ALL";
+    }
+    if (
+      state.repairGateFilter !== "ALL" &&
+      !seed.gates.some((gate) => gate.id === state.repairGateFilter)
+    ) {
+      state.repairGateFilter = "ALL";
+    }
     state.tasks = data.tasks;
     state.repairs = data.repairs;
     state.inventory = data.inventory;
@@ -509,7 +518,7 @@
       .join("");
 
     main.innerHTML =
-      "<section class='panel'><div class='week-head'><div><h2>Repairs &amp; GC Gate</h2><p class='meta'>Tree crew before spring. Mild-weather GC work before close. Cosmetic sprint after the house is empty, before listing.</p></div></div>" +
+      "<section class='panel'><div class='week-head'><div><h2>Repairs &amp; GC Gate</h2><p class='meta'>Mild-weather GC work before close. Cosmetic sprint after the house is empty, before listing.</p></div></div>" +
       "<div class='filters'>" +
       chips +
       "</div>" +
