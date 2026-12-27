@@ -41,7 +41,7 @@ export default function HomePage() {
           Week by Week
         </a>
         <a href="#/repairs" data-tab="repairs">
-          Repairs &amp; GC Gate
+          Repairs &amp; Dave H. Gate
         </a>
         <a href="#/inventory" data-tab="inventory">
           Furniture &amp; Shed

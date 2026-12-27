@@ -14,7 +14,7 @@ export async function POST(request) {
   const by = actorName(identity);
   await sql(
     "insert into repairs (id, title, owner, gate, materials, status, notes, updated_by) values ($1,$2,$3,$4,$5,'Open',$6,$7)",
-    [id, title, body.owner || "GC", body.gate || "Mild Weather", body.materials || "Verify", body.notes || "", by],
+    [id, title, body.owner || "Dave H.", body.gate || "Mild Weather", body.materials || "Verify", body.notes || "", by],
   );
   await touch(by);
   return json({ id });

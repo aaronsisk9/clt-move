@@ -55,6 +55,7 @@
   };
   let punchTimer = null;
   let pollTimer = null;
+  let writing = false;
 
   const main = document.getElementById("main");
   const progressCard = document.getElementById("progress-card");
@@ -74,6 +75,7 @@
   async function refresh(keepEditing) {
     const data = await api("/api/state");
     seed = data.catalog;
+    if (state.ownerFilter === "GC") state.ownerFilter = "Dave H.";
     if (state.ownerFilter !== "ALL" && !seed.owners.includes(state.ownerFilter)) {
       state.ownerFilter = "ALL";
     }
@@ -161,6 +163,12 @@
           "</option>",
       )
       .join("");
+  }
+
+  function ownerClass(owner) {
+    return String(owner || "")
+      .replace(/[^A-Za-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
   }
 
   function ownerChips(active) {
@@ -266,7 +274,7 @@
     const isNew = !repair;
     const current = repair || {
       title: "",
-      owner: "GC",
+      owner: "Dave H.",
       gate: "Mild Weather",
       materials: "Verify",
       notes: "",
@@ -350,7 +358,7 @@
       " />" +
       "<div><p class='title'></p><div class='tags'>" +
       "<span class='tag owner-" +
-      String(task.owner).replace(/\s+/g, "-") +
+      ownerClass(task.owner) +
       "'>" +
       task.owner +
       "</span>" +
@@ -445,7 +453,7 @@
     return (
       "<div class='plan-grid'>" +
       "<article class='plan-card'><h3>Staging hub</h3><p>Use the 12×12 spare bedroom with Keep / Sell / Donate zones. Guest room stays empty unless that room overflows.</p></article>" +
-      "<article class='plan-card'><h3>Move, then list</h3><p>Move out first. Hold cosmetic repairs for an empty-house sprint with the GC, then list the Sevierville home.</p></article>" +
+      "<article class='plan-card'><h3>Move, then list</h3><p>Move out first. Hold cosmetic repairs for an empty-house sprint with Dave H., then list the Sevierville home.</p></article>" +
       "<article class='plan-card'><h3>Furniture rule of thumb</h3><p>Move bedrooms, gym, non-desk office, and tools. Donate most of the living room and the office desk. Decide dining, tables, cabinets, and shelving case by case.</p></article>" +
       "</div>"
     );
@@ -468,7 +476,7 @@
       (done ? " checked" : "") +
       " />" +
       "<div><p class='title'></p><p class='notes'></p><div class='tags'><span class='tag owner-" +
-      String(repair.owner).replace(/\s+/g, "-") +
+      ownerClass(repair.owner) +
       "'>" +
       repair.owner +
       "</span><span class='tag'>" +
@@ -518,7 +526,7 @@
       .join("");
 
     main.innerHTML =
-      "<section class='panel'><div class='week-head'><div><h2>Repairs &amp; GC Gate</h2><p class='meta'>Mild-weather GC work before close. Cosmetic sprint after the house is empty, before listing.</p></div></div>" +
+      "<section class='panel'><div class='week-head'><div><h2>Repairs &amp; Dave H. Gate</h2><p class='meta'>Mild-weather Dave H. work before close. Cosmetic sprint after the house is empty, before listing.</p></div></div>" +
       "<div class='filters'>" +
       chips +
       "</div>" +
@@ -526,7 +534,7 @@
       "<div class='add-block'><h3>Add a repair</h3>" +
       repairForm(null) +
       "</div>" +
-      "<div class='punch'><h3>Repair add-on log</h3><p class='meta'>Punch-list items that show up after Week 1.</p><textarea id='punch-list' placeholder='Add notes for the GC…'></textarea></div>" +
+      "<div class='punch'><h3>Repair add-on log</h3><p class='meta'>Punch-list items that show up after Week 1.</p><textarea id='punch-list' placeholder='Add notes for Dave H.…'></textarea></div>" +
       "</section>";
     fillTitles(main);
     const punch = document.getElementById("punch-list");
@@ -605,69 +613,94 @@
     return data;
   }
 
+  function userIsBusy() {
+    if (state.editing || writing) return true;
+    const active = document.activeElement;
+    if (
+      active &&
+      main.contains(active) &&
+      (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")
+    ) {
+      return true;
+    }
+    return Array.from(main.querySelectorAll("form.edit-form input, form.edit-form textarea")).some(
+      (field) => String(field.value || "").trim() !== "",
+    );
+  }
+
   async function afterWrite() {
-    await refresh(false);
-    render();
+    writing = true;
+    try {
+      await refresh(false);
+      render();
+    } finally {
+      writing = false;
+    }
   }
 
   main.addEventListener("submit", async (event) => {
     const form = event.target.closest("form[data-form]");
     if (!form) return;
     event.preventDefault();
-    const kind = form.getAttribute("data-form");
-    const id = form.getAttribute("data-id");
-    const data = readForm(form);
+    writing = true;
+    try {
+      const kind = form.getAttribute("data-form");
+      const id = form.getAttribute("data-id");
+      const data = readForm(form);
 
-    if (kind === "task") {
-      if (!data.title) return;
-      if (id) {
-        await api("/api/tasks/" + id, {
-          method: "PATCH",
-          body: JSON.stringify({
-            title: data.title,
-            owner: data.owner,
-            category: data.category,
-            week: Number(data.week),
-          }),
-        });
-      } else {
-        await api("/api/tasks", {
-          method: "POST",
-          body: JSON.stringify({
-            title: data.title,
-            owner: data.owner,
-            category: data.category,
-            week: Number(data.week),
-          }),
-        });
+      if (kind === "task") {
+        if (!data.title) return;
+        if (id) {
+          await api("/api/tasks/" + id, {
+            method: "PATCH",
+            body: JSON.stringify({
+              title: data.title,
+              owner: data.owner,
+              category: data.category,
+              week: Number(data.week),
+            }),
+          });
+        } else {
+          await api("/api/tasks", {
+            method: "POST",
+            body: JSON.stringify({
+              title: data.title,
+              owner: data.owner,
+              category: data.category,
+              week: Number(data.week),
+            }),
+          });
+        }
       }
-    }
 
-    if (kind === "repair") {
-      if (!data.title) return;
-      if (id) {
-        await api("/api/repairs/" + id, {
-          method: "PATCH",
-          body: JSON.stringify(data),
-        });
-      } else {
-        await api("/api/repairs", { method: "POST", body: JSON.stringify(data) });
+      if (kind === "repair") {
+        if (!data.title) return;
+        if (id) {
+          await api("/api/repairs/" + id, {
+            method: "PATCH",
+            body: JSON.stringify(data),
+          });
+        } else {
+          await api("/api/repairs", { method: "POST", body: JSON.stringify(data) });
+        }
       }
-    }
 
-    if (kind === "inventory") {
-      if (!data.item) return;
-      if (id) {
-        await api("/api/inventory/" + id, {
-          method: "PATCH",
-          body: JSON.stringify(data),
-        });
-      } else {
-        await api("/api/inventory", { method: "POST", body: JSON.stringify(data) });
+      if (kind === "inventory") {
+        if (!data.item) return;
+        if (id) {
+          await api("/api/inventory/" + id, {
+            method: "PATCH",
+            body: JSON.stringify(data),
+          });
+        } else {
+          await api("/api/inventory", { method: "POST", body: JSON.stringify(data) });
+        }
       }
-    }
 
-    await afterWrite();
+      await afterWrite();
+    } finally {
+      writing = false;
+    }
   });
 
   main.addEventListener("change", async (event) => {
@@ -677,25 +710,40 @@
       return;
     }
     if (t.matches("[data-task]")) {
-      await api("/api/tasks/" + t.getAttribute("data-task"), {
-        method: "PATCH",
-        body: JSON.stringify({ status: t.checked ? "done" : "todo" }),
-      });
-      await afterWrite();
+      writing = true;
+      try {
+        await api("/api/tasks/" + t.getAttribute("data-task"), {
+          method: "PATCH",
+          body: JSON.stringify({ status: t.checked ? "done" : "todo" }),
+        });
+        await afterWrite();
+      } finally {
+        writing = false;
+      }
     }
     if (t.matches("[data-repair]")) {
-      await api("/api/repairs/" + t.getAttribute("data-repair"), {
-        method: "PATCH",
-        body: JSON.stringify({ status: t.checked ? "Done" : "Open" }),
-      });
-      await afterWrite();
+      writing = true;
+      try {
+        await api("/api/repairs/" + t.getAttribute("data-repair"), {
+          method: "PATCH",
+          body: JSON.stringify({ status: t.checked ? "Done" : "Open" }),
+        });
+        await afterWrite();
+      } finally {
+        writing = false;
+      }
     }
     if (t.matches("[data-item]")) {
-      await api("/api/inventory/" + t.getAttribute("data-item"), {
-        method: "PATCH",
-        body: JSON.stringify({ decision: t.value }),
-      });
-      await afterWrite();
+      writing = true;
+      try {
+        await api("/api/inventory/" + t.getAttribute("data-item"), {
+          method: "PATCH",
+          body: JSON.stringify({ decision: t.value }),
+        });
+        await afterWrite();
+      } finally {
+        writing = false;
+      }
     }
   });
 
@@ -747,10 +795,15 @@
       const kind = del.getAttribute("data-delete");
       const id = del.getAttribute("data-id");
       if (!confirm("Delete this item?")) return;
+      writing = true;
       const path =
         kind === "task" ? "/api/tasks/" : kind === "repair" ? "/api/repairs/" : "/api/inventory/";
-      await api(path + id, { method: "DELETE" });
-      await afterWrite();
+      try {
+        await api(path + id, { method: "DELETE" });
+        await afterWrite();
+      } finally {
+        writing = false;
+      }
       return;
     }
     if (event.target.closest("[data-cancel]")) {
@@ -761,9 +814,14 @@
 
   resetBtn.addEventListener("click", async () => {
     if (!confirm("Reset check-offs, edits, and added items to the original plan?")) return;
-    await api("/api/reset", { method: "POST", body: "{}" });
-    location.hash = "#/week/1";
-    await afterWrite();
+    writing = true;
+    try {
+      await api("/api/reset", { method: "POST", body: "{}" });
+      location.hash = "#/week/1";
+      await afterWrite();
+    } finally {
+      writing = false;
+    }
   });
 
   window.addEventListener("hashchange", render);
@@ -774,11 +832,10 @@
       if (!location.hash) location.hash = "#/week/" + (state.selectedWeek || 1);
       else render();
       pollTimer = setInterval(async () => {
-        if (state.editing) return;
-        if (document.activeElement && document.activeElement.id === "punch-list") return;
+        if (userIsBusy()) return;
         try {
           await refresh(true);
-          render();
+          if (!userIsBusy()) render();
         } catch (err) {
           /* keep the last good view */
         }
