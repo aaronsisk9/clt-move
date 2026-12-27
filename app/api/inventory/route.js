@@ -30,13 +30,14 @@ export async function POST(request) {
   const item = clip(body.item, LIMITS.title);
   if (!item) return badRequest("Item is required");
   const decision = oneOf(body.decision || "Decide", MOVE_SEED.decisions);
-  if (!decision) return badRequest("Invalid decision");
+  const place = oneOf(body.place || "furniture", MOVE_SEED.places);
+  if (!decision || !place) return badRequest("Invalid inventory fields");
   await ensureSeeded();
   const id = newId("item");
   const by = actorName(identity);
   await sql(
-    "insert into inventory (id, item, decision, timing, notes, updated_by) values ($1,$2,$3,$4,$5,$6)",
-    [id, item, decision, clip(body.timing, LIMITS.timing), clip(body.notes, LIMITS.notes), by],
+    "insert into inventory (id, item, decision, timing, notes, place, updated_by) values ($1,$2,$3,$4,$5,$6,$7)",
+    [id, item, decision, clip(body.timing, LIMITS.timing), clip(body.notes, LIMITS.notes), place, by],
   );
   await touch(by);
   return json({ id });

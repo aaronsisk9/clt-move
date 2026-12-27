@@ -41,10 +41,13 @@ export default function HomePage() {
           Week by Week
         </a>
         <a href="#/repairs" data-tab="repairs">
-          Repairs &amp; Dave H. Gate
+          Repairs
         </a>
-        <a href="#/inventory" data-tab="inventory">
-          Furniture &amp; Shed
+        <a href="#/furniture" data-tab="furniture">
+          Furniture
+        </a>
+        <a href="#/shed" data-tab="shed">
+          Shed
         </a>
       </nav>
 

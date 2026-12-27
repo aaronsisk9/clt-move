@@ -30,13 +30,14 @@ export async function PATCH(request, { params }) {
   const item = body.item != null ? clip(body.item, LIMITS.title) : current.item;
   if (!item) return badRequest("Item is required");
   const decision = body.decision != null ? oneOf(body.decision, MOVE_SEED.decisions) : current.decision;
-  if (!decision) return badRequest("Invalid decision");
+  const place = body.place != null ? oneOf(body.place, MOVE_SEED.places) : current.place || "furniture";
+  if (!decision || !place) return badRequest("Invalid inventory fields");
   const timing = body.timing != null ? clip(body.timing, LIMITS.timing) : current.timing;
   const notes = body.notes != null ? clip(body.notes, LIMITS.notes) : current.notes;
 
   await sql(
-    "update inventory set item=$2, decision=$3, timing=$4, notes=$5, updated_at=now(), updated_by=$6 where id=$1",
-    [id, item, decision, timing, notes, by],
+    "update inventory set item=$2, decision=$3, timing=$4, notes=$5, place=$6, updated_at=now(), updated_by=$7 where id=$1",
+    [id, item, decision, timing, notes, place, by],
   );
   await touch(by);
   return json({ ok: true });

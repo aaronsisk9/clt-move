@@ -39,6 +39,7 @@
     categories: [],
     materials: [],
     decisions: [],
+    places: [],
   };
   let state = {
     selectedWeek: ui.selectedWeek || currentWeekNumber(),
@@ -116,7 +117,8 @@
       if (n >= 1 && n <= 18) return { tab: "weeks", week: n };
     }
     if (parts[0] === "repairs") return { tab: "repairs" };
-    if (parts[0] === "inventory") return { tab: "inventory" };
+    if (parts[0] === "shed") return { tab: "shed" };
+    if (parts[0] === "furniture" || parts[0] === "inventory") return { tab: "furniture" };
     return { tab: "weeks", week: state.selectedWeek || 1 };
   }
 
@@ -171,6 +173,24 @@
           escapeHtml(value) +
           "</option>",
       )
+      .join("");
+  }
+
+  function placeOptions(selected) {
+    const places = seed.places.length ? seed.places : ["furniture", "shed"];
+    return places
+      .map((value) => {
+        const label = value === "shed" ? "Shed" : "Furniture";
+        return (
+          "<option value='" +
+          escapeHtml(value) +
+          "'" +
+          (String(value) === String(selected) ? " selected" : "") +
+          ">" +
+          escapeHtml(label) +
+          "</option>"
+        );
+      })
       .join("");
   }
 
@@ -317,9 +337,15 @@
     );
   }
 
-  function inventoryForm(item) {
+  function inventoryForm(item, place) {
     const isNew = !item;
-    const current = item || { item: "", decision: "Decide", timing: "", notes: "" };
+    const current = item || {
+      item: "",
+      decision: "Decide",
+      timing: "",
+      notes: "",
+      place: place || "furniture",
+    };
     return (
       "<form class='edit-form' data-form='inventory' data-id='" +
       escapeHtml(item ? item.id : "") +
@@ -328,6 +354,9 @@
       "<div class='form-grid'>" +
       "<label>Decision <select name='decision'>" +
       optionList(seed.decisions, current.decision) +
+      "</select></label>" +
+      "<label>List <select name='place'>" +
+      placeOptions(current.place || place || "furniture") +
       "</select></label>" +
       "<label>Timing <input name='timing' type='text' maxlength='80' /></label>" +
       "</div>" +
@@ -464,7 +493,7 @@
       "<div class='plan-grid'>" +
       "<article class='plan-card'><h3>Staging hub</h3><p>Use the 12×12 spare bedroom with Keep / Sell / Donate zones. Guest room stays empty unless that room overflows.</p></article>" +
       "<article class='plan-card'><h3>Move, then list</h3><p>Move out first. Hold cosmetic repairs for an empty-house sprint with Dave H., then list the Sevierville home.</p></article>" +
-      "<article class='plan-card'><h3>Furniture rule of thumb</h3><p>Move bedrooms, gym, non-desk office, and tools. Donate most of the living room and the office desk. Decide dining, tables, cabinets, and shelving case by case.</p></article>" +
+      "<article class='plan-card'><h3>Furniture rule of thumb</h3><p>Move bedrooms, gym, and non-desk office pieces. Donate most of the living room and the office desk. Decide dining, tables, cabinets, and shelving case by case. Shed tools and the mower are on the Shed tab.</p></article>" +
       "</div>"
     );
   }
@@ -532,7 +561,7 @@
       .join("");
 
     main.innerHTML =
-      "<section class='panel'><div class='week-head'><div><h2>Repairs &amp; Dave H. Gate</h2><p class='meta'>Mild-weather Dave H. work before close. Cosmetic sprint after the house is empty, before listing.</p></div></div>" +
+      "<section class='panel'><div class='week-head'><div><h2>Repairs</h2><p class='meta'>Mild-weather Dave H. work before close. Cosmetic sprint after the house is empty, before listing.</p></div></div>" +
       "<div class='filters'>" +
       chips +
       "</div>" +
@@ -549,7 +578,7 @@
 
   function inventoryCard(item) {
     if (state.editing && state.editing.kind === "inventory" && state.editing.id === item.id) {
-      return inventoryForm(item);
+      return inventoryForm(item, item.place);
     }
     const decision = item.decision;
     return (
@@ -567,7 +596,7 @@
     );
   }
 
-  function renderInventory() {
+  function renderInventory(place) {
     const decisions = ["ALL"].concat(seed.decisions);
     const chips = decisions
       .map(
@@ -582,18 +611,28 @@
       )
       .join("");
     const rows = state.inventory.filter((item) => {
-      return state.inventoryFilter === "ALL" || item.decision === state.inventoryFilter;
+      const itemPlace = item.place || "furniture";
+      return itemPlace === place && (state.inventoryFilter === "ALL" || item.decision === state.inventoryFilter);
     });
+    const heading = place === "shed" ? "Shed" : "Furniture";
+    const blurb =
+      place === "shed"
+        ? "Outdoor storage building items, tools, and the zero-turn mower. Sort on mild dry days in Feb–Mar. Keep the zero-turn until near closing."
+        : "Move bedrooms, gym, non-desk office, and household furniture. Donate living room majority and the office desk. Dining, tables, cabinets, and shelving stay case by case.";
 
     main.innerHTML =
-      "<section class='panel'><div class='week-head'><div><h2>Furniture &amp; Shed Inventory</h2><p class='meta'>Move bedrooms, gym, non-desk office, and tools. Donate living room majority and the office desk. Outdoor shed work on mild dry days in Feb–Mar. Keep the zero-turn until near closing.</p></div></div>" +
+      "<section class='panel'><div class='week-head'><div><h2>" +
+      heading +
+      "</h2><p class='meta'>" +
+      blurb +
+      "</p></div></div>" +
       "<div class='filters'>" +
       chips +
       "</div><div class='inv-list'>" +
       rows.map((item) => inventoryCard(item)).join("") +
       "</div>" +
       "<div class='add-block'><h3>Add an item</h3>" +
-      inventoryForm(null) +
+      inventoryForm(null, place) +
       "</div></section>";
     fillTitles(main);
   }
@@ -607,7 +646,7 @@
     });
     renderProgress();
     if (route.tab === "repairs") renderRepairs();
-    else if (route.tab === "inventory") renderInventory();
+    else if (route.tab === "furniture" || route.tab === "shed") renderInventory(route.tab);
     else renderWeeks(state.selectedWeek || 1);
   }
 
