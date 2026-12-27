@@ -40,6 +40,9 @@ export default function HomePage() {
         <a href="#/weeks" data-tab="weeks">
           Week by Week
         </a>
+        <a href="#/tasks" data-tab="tasks">
+          All tasks
+        </a>
         <a href="#/repairs" data-tab="repairs">
           Repairs
         </a>

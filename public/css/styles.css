@@ -321,6 +321,10 @@ main {
   width: 100%;
 }
 
+.edit-form input[type="checkbox"] {
+  width: auto;
+}
+
 .task.done,
 .repair.done {
   opacity: 0.62;
@@ -443,6 +447,99 @@ input[type="text"] {
 
 .pending {
   background: #fff4d8;
+}
+
+.task.has-dep {
+  background: #fff8ee;
+  border-color: #d7a15a;
+  box-shadow: inset 4px 0 0 #c9842a;
+}
+
+.task.focus {
+  outline: 3px solid var(--pine);
+  outline-offset: 2px;
+}
+
+.tag.dep-tag {
+  background: #f3dfb8;
+  color: #6a4310;
+}
+
+.deps {
+  margin-top: 8px;
+}
+
+.dep-line {
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.dep-link {
+  border: 0;
+  background: transparent;
+  color: var(--pine);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.dep-sep {
+  color: var(--muted);
+}
+
+.dep-picker {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.dep-picker legend {
+  font-weight: 800;
+  color: var(--pine);
+  padding: 0 4px;
+}
+
+.dep-picker .meta {
+  margin: 0 0 8px;
+}
+
+.dep-picker details {
+  margin-top: 6px;
+}
+
+.edit-form .dep-choice {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: flex-start;
+  font-weight: 500;
+  color: var(--ink);
+  margin: 6px 0 6px 8px;
+}
+
+.edit-form .dep-choice input {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+
+.week-group {
+  margin-top: 18px;
+}
+
+.week-group h3 {
+  margin: 0 0 8px;
 }
 
 .plan-grid {

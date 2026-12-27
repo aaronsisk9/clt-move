@@ -51,9 +51,12 @@
     tasks: [],
     repairs: [],
     inventory: [],
+    deps: [],
+    focusTask: null,
     lastChange: null,
     viewer: null,
   };
+  let jumping = false;
   let punchTimer = null;
   let pollTimer = null;
   let writing = false;
@@ -92,6 +95,7 @@
     state.tasks = data.tasks;
     state.repairs = data.repairs;
     state.inventory = data.inventory;
+    state.deps = data.deps || [];
     state.punchList = data.punchList || "";
     state.lastChange = data.lastChange;
     state.viewer = data.viewer;
@@ -119,6 +123,7 @@
       const n = Number(parts[1]);
       if (n >= 1 && n <= 18) return { tab: "weeks", week: n };
     }
+    if (parts[0] === "tasks") return { tab: "tasks" };
     if (parts[0] === "repairs") return { tab: "repairs" };
     if (parts[0] === "shed") return { tab: "shed" };
     if (parts[0] === "furniture" || parts[0] === "inventory") return { tab: "furniture" };
@@ -263,6 +268,81 @@
     );
   }
 
+  function dependsOnIds(taskId) {
+    return state.deps.filter((dep) => dep.taskId === taskId).map((dep) => dep.dependsOn);
+  }
+
+  function neededByIds(taskId) {
+    return state.deps.filter((dep) => dep.dependsOn === taskId).map((dep) => dep.taskId);
+  }
+
+  function hasDependency(taskId) {
+    return dependsOnIds(taskId).length > 0 || neededByIds(taskId).length > 0;
+  }
+
+  function depPicker(taskId) {
+    const selected = new Set(taskId ? dependsOnIds(taskId) : []);
+    return (
+      "<fieldset class='dep-picker'><legend>Depends on</legend>" +
+      "<p class='meta'>Check the tasks that must happen first. Uncheck to remove a link.</p>" +
+      seed.weeks
+        .map((week) => {
+          const tasks = state.tasks.filter(
+            (task) => Number(task.week) === week.n && task.id !== taskId,
+          );
+          if (!tasks.length) return "";
+          return (
+            "<details" +
+            (tasks.some((task) => selected.has(task.id)) ? " open" : "") +
+            "><summary>Week " +
+            escapeHtml(week.n) +
+            "</summary>" +
+            tasks
+              .map(
+                (task) =>
+                  "<label class='dep-choice'><input type='checkbox' name='dependsOn' value='" +
+                  escapeHtml(task.id) +
+                  "'" +
+                  (selected.has(task.id) ? " checked" : "") +
+                  " /><span class='dep-choice-title'></span></label>",
+              )
+              .join("") +
+            "</details>"
+          );
+        })
+        .join("") +
+      "</fieldset>"
+    );
+  }
+
+  function depLinks(taskId) {
+    const dependsOn = dependsOnIds(taskId);
+    const neededBy = neededByIds(taskId);
+    if (!dependsOn.length && !neededBy.length) return "";
+    const line = (label, ids) =>
+      ids.length
+        ? "<p class='dep-line'><span>" +
+          label +
+          "</span> " +
+          ids
+            .map(
+              (id) =>
+                "<button type='button' class='dep-link' data-jump-task='" +
+                escapeHtml(id) +
+                "'></button>",
+            )
+            .join("<span class='dep-sep'>, </span>") +
+          "</p>"
+        : "";
+    return "<div class='deps'>" + line("Depends on", dependsOn) + line("Needed by", neededBy) + "</div>";
+  }
+
+  function readDependsOn(form) {
+    return Array.from(form.querySelectorAll("input[name='dependsOn']:checked")).map(
+      (field) => field.value,
+    );
+  }
+
   function taskForm(task, weekNum) {
     const isNew = !task;
     const current = task || { title: "", owner: "Both", category: "Packing", week: weekNum };
@@ -293,6 +373,7 @@
         .join("") +
       "</select></label>" +
       "</div>" +
+      depPicker(task ? task.id : "") +
       "<div class='form-actions'>" +
       "<button type='submit' class='btn primary'>" +
       (isNew ? "Add task" : "Save task") +
@@ -386,9 +467,12 @@
       return taskForm(task, task.week);
     }
     const done = task.status === "done";
+    const linked = hasDependency(task.id);
     return (
       "<article class='task" +
       (done ? " done" : "") +
+      (linked ? " has-dep" : "") +
+      (state.focusTask === task.id ? " focus" : "") +
       "' data-task-id='" +
       escapeHtml(task.id) +
       "'>" +
@@ -401,7 +485,10 @@
       "<span class='tag owner owner-" +
       ownerClass(task.owner) +
       "'></span>" +
-      "<span class='tag category'></span></div>" +
+      "<span class='tag category'></span>" +
+      (linked ? "<span class='tag dep-tag'>Has dependency</span>" : "") +
+      "</div>" +
+      depLinks(task.id) +
       actionButtons("task", task.id) +
       "</div></article>"
     );
@@ -414,6 +501,19 @@
       card.querySelector(".title").textContent = task.title;
       card.querySelector(".owner").textContent = task.owner;
       card.querySelector(".category").textContent = task.category;
+    });
+    root.querySelectorAll("[data-jump-task]").forEach((button) => {
+      const linked = state.tasks.find((task) => task.id === button.getAttribute("data-jump-task"));
+      button.textContent = linked
+        ? "Week " + linked.week + " · " + linked.title
+        : "Missing task";
+    });
+    root.querySelectorAll(".dep-choice").forEach((label) => {
+      const box = label.querySelector("input");
+      const linked = state.tasks.find((task) => task.id === box.value);
+      label.querySelector(".dep-choice-title").textContent = linked
+        ? linked.title + " · " + linked.owner
+        : box.value;
     });
     root.querySelectorAll("[data-repair-id]").forEach((card) => {
       const repair = state.repairs.find((r) => r.id === card.getAttribute("data-repair-id"));
@@ -489,6 +589,75 @@
       planNotes() +
       "</section>";
     fillTitles(main);
+    focusTaskCard();
+  }
+
+  function renderAllTasks() {
+    const visible =
+      state.ownerFilter === "ALL"
+        ? state.tasks
+        : state.tasks.filter((task) => task.owner === state.ownerFilter);
+    const done = state.tasks.filter((task) => task.status === "done").length;
+    const groups = seed.weeks
+      .map((week) => {
+        const tasks = visible.filter((task) => Number(task.week) === week.n);
+        if (!tasks.length) return "";
+        return (
+          "<div class='week-group'><h3>Week " +
+          week.n +
+          " · " +
+          escapeHtml(week.start) +
+          " – " +
+          escapeHtml(week.end) +
+          "</h3><div class='task-list'>" +
+          tasks.map((task) => taskCard(task)).join("") +
+          "</div></div>"
+        );
+      })
+      .join("");
+
+    main.innerHTML =
+      "<section class='panel'>" +
+      "<div class='week-head'><div><h2>All tasks</h2><p class='meta'>" +
+      done +
+      " of " +
+      state.tasks.length +
+      " done. This list is for managing every task. Week by Week stays the default view.</p></div></div>" +
+      ownerChips(state.ownerFilter) +
+      groups +
+      "<div class='add-block'><h3>Add a task</h3>" +
+      taskForm(null, state.selectedWeek || 1) +
+      "</div></section>";
+    fillTitles(main);
+    focusTaskCard();
+  }
+
+  function focusTaskCard() {
+    if (!state.focusTask) return;
+    const card = main.querySelector("[data-task-id='" + CSS.escape(state.focusTask) + "']");
+    if (!card) return;
+    card.classList.add("focus");
+    card.setAttribute("tabindex", "-1");
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  function jumpToTask(id) {
+    const task = state.tasks.find((item) => item.id === id);
+    if (!task) return;
+    state.focusTask = id;
+    const route = parseRoute();
+    if (route.tab === "tasks") {
+      render();
+      return;
+    }
+    const next = "#/week/" + task.week;
+    if (location.hash === next) {
+      render();
+      return;
+    }
+    jumping = true;
+    location.hash = next;
   }
 
   function planNotes() {
@@ -650,13 +819,14 @@
     renderProgress();
     if (route.tab === "repairs") renderRepairs();
     else if (route.tab === "furniture" || route.tab === "shed") renderInventory(route.tab);
+    else if (route.tab === "tasks") renderAllTasks();
     else renderWeeks(state.selectedWeek || 1);
   }
 
   function readForm(form) {
     const data = {};
     Array.from(form.elements).forEach((field) => {
-      if (field.name) data[field.name] = field.value.trim();
+      if (field.name && field.type !== "checkbox") data[field.name] = field.value.trim();
     });
     return data;
   }
@@ -671,8 +841,11 @@
     ) {
       return true;
     }
+    if (main.querySelector("input[name='dependsOn']:checked, .dep-picker details[open]")) {
+      return true;
+    }
     return Array.from(main.querySelectorAll("form.edit-form input, form.edit-form textarea")).some(
-      (field) => String(field.value || "").trim() !== "",
+      (field) => field.type !== "checkbox" && String(field.value || "").trim() !== "",
     );
   }
 
@@ -706,6 +879,7 @@
               owner: data.owner,
               category: data.category,
               week: Number(data.week),
+              dependsOn: readDependsOn(form),
             }),
           });
         } else {
@@ -716,6 +890,7 @@
               owner: data.owner,
               category: data.category,
               week: Number(data.week),
+              dependsOn: readDependsOn(form),
             }),
           });
         }
@@ -808,6 +983,11 @@
   });
 
   main.addEventListener("click", async (event) => {
+    const jump = event.target.closest("[data-jump-task]");
+    if (jump) {
+      jumpToTask(jump.getAttribute("data-jump-task"));
+      return;
+    }
     const owner = event.target.closest("[data-owner]");
     if (owner) {
       state.ownerFilter = owner.getAttribute("data-owner");
@@ -872,7 +1052,11 @@
     }
   });
 
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", () => {
+    if (!jumping) state.focusTask = null;
+    jumping = false;
+    render();
+  });
 
   async function boot() {
     try {

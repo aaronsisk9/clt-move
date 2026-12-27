@@ -5,8 +5,10 @@ import {
   actorName,
   badRequest,
   clip,
+  ensureSeeded,
   json,
   oneOf,
+  replaceTaskDeps,
   requireViewer,
   taskStatus,
   tooLong,
@@ -23,6 +25,7 @@ export async function PATCH(request, { params }) {
   if (!id || id.length > LIMITS.id) return badRequest("Invalid id");
   const body = await request.json();
   const by = actorName(identity);
+  await ensureSeeded();
   const current = (await sql("select * from tasks where id = $1", [id]))[0];
   if (!current) return json({ error: "Not found" }, 404);
 
@@ -39,6 +42,10 @@ export async function PATCH(request, { params }) {
     "update tasks set week=$2, title=$3, owner=$4, category=$5, status=$6, updated_at=now(), updated_by=$7 where id=$1",
     [id, week, title, owner, category, status, by],
   );
+  if (body.dependsOn != null) {
+    const ok = await replaceTaskDeps(id, body.dependsOn);
+    if (!ok) return badRequest("Invalid dependency links");
+  }
   await touch(by);
   return json({ ok: true });
 }
@@ -49,6 +56,8 @@ export async function DELETE(request, { params }) {
   const { id } = await params;
   if (!id || id.length > LIMITS.id) return badRequest("Invalid id");
   const by = actorName(identity);
+  await ensureSeeded();
+  await sql("delete from task_deps where task_id = $1 or depends_on = $1", [id]);
   await sql("delete from tasks where id = $1", [id]);
   await touch(by);
   return json({ ok: true });

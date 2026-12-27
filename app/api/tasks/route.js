@@ -9,6 +9,7 @@ import {
   json,
   newId,
   oneOf,
+  replaceTaskDeps,
   requireViewer,
   tooLong,
   touch,
@@ -35,6 +36,13 @@ export async function POST(request) {
     "insert into tasks (id, week, title, owner, category, status, updated_by) values ($1,$2,$3,$4,$5,'todo',$6)",
     [id, week, title, owner, category, by],
   );
+  if (body.dependsOn != null) {
+    const ok = await replaceTaskDeps(id, body.dependsOn);
+    if (!ok) {
+      await sql("delete from tasks where id = $1", [id]);
+      return badRequest("Invalid dependency links");
+    }
+  }
   await touch(by);
   return json({ id });
 }
