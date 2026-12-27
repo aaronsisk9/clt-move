@@ -90,6 +90,12 @@ h1 span {
   color: var(--muted);
 }
 
+.share-note {
+  margin: 8px 0 0;
+  color: var(--pine);
+  font-weight: 700;
+}
+
 .top-actions {
   display: flex;
   gap: 12px;

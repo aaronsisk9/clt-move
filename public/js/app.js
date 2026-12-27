@@ -1,11 +1,5 @@
 (function () {
-  const STORAGE_KEY = "clt-move-tracker-v2";
-  const LEGACY_KEY = "clt-move-tracker-v1";
-  const seed = window.MOVE_SEED;
-
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
+  const UI_KEY = "clt-move-ui-v1";
 
   function currentWeekNumber() {
     const today = new Date();
@@ -17,84 +11,90 @@
     return Math.min(18, Math.max(1, Math.floor(diff / 7) + 1));
   }
 
-  function defaultState() {
-    return {
-      selectedWeek: currentWeekNumber(),
-      ownerFilter: "ALL",
-      repairGateFilter: "ALL",
-      inventoryFilter: "ALL",
-      punchList: "",
-      editing: null,
-      tasks: clone(seed.tasks),
-      repairs: clone(seed.repairs),
-      inventory: clone(seed.inventory),
-    };
-  }
-
-  function migrateLegacy(saved) {
-    const next = defaultState();
-    next.selectedWeek = saved.selectedWeek || next.selectedWeek;
-    next.ownerFilter = saved.ownerFilter === "FOCUS" ? "ALL" : saved.ownerFilter || "ALL";
-    next.repairGateFilter = saved.repairGateFilter || "ALL";
-    next.inventoryFilter = saved.inventoryFilter || "ALL";
-    next.punchList = saved.punchList || "";
-    if (saved.tasks && !Array.isArray(saved.tasks)) {
-      next.tasks = next.tasks.map((task) => ({
-        ...task,
-        status: saved.tasks[task.id] || task.status,
-      }));
-    }
-    if (saved.repairs && !Array.isArray(saved.repairs)) {
-      next.repairs = next.repairs.map((repair) => ({
-        ...repair,
-        status: saved.repairs[repair.id] || repair.status,
-      }));
-    }
-    if (saved.inventory && !Array.isArray(saved.inventory)) {
-      next.inventory = next.inventory.map((item) => ({
-        ...item,
-        decision: saved.inventory[item.id] || item.decision,
-      }));
-    }
-    return next;
-  }
-
-  function loadState() {
+  function loadUi() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        const base = defaultState();
-        return {
-          ...base,
-          ...saved,
-          editing: null,
-          tasks: Array.isArray(saved.tasks) ? saved.tasks : base.tasks,
-          repairs: Array.isArray(saved.repairs) ? saved.repairs : base.repairs,
-          inventory: Array.isArray(saved.inventory) ? saved.inventory : base.inventory,
-        };
-      }
-      const legacy = localStorage.getItem(LEGACY_KEY);
-      if (legacy) return migrateLegacy(JSON.parse(legacy));
-      return defaultState();
+      return JSON.parse(localStorage.getItem(UI_KEY) || "{}");
     } catch (err) {
-      return defaultState();
+      return {};
     }
   }
 
-  function saveState() {
-    const payload = { ...state, editing: null };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  function saveUi() {
+    localStorage.setItem(
+      UI_KEY,
+      JSON.stringify({
+        selectedWeek: state.selectedWeek,
+        ownerFilter: state.ownerFilter,
+        repairGateFilter: state.repairGateFilter,
+        inventoryFilter: state.inventoryFilter,
+      }),
+    );
   }
 
-  let state = loadState();
+  const ui = loadUi();
+  let seed = {
+    weeks: [],
+    gates: [],
+    owners: [],
+    categories: [],
+    materials: [],
+    decisions: [],
+  };
+  let state = {
+    selectedWeek: ui.selectedWeek || currentWeekNumber(),
+    ownerFilter: ui.ownerFilter || "ALL",
+    repairGateFilter: ui.repairGateFilter || "ALL",
+    inventoryFilter: ui.inventoryFilter || "ALL",
+    punchList: "",
+    editing: null,
+    tasks: [],
+    repairs: [],
+    inventory: [],
+    lastChange: null,
+    viewer: null,
+  };
+  let punchTimer = null;
+  let pollTimer = null;
 
   const main = document.getElementById("main");
   const progressCard = document.getElementById("progress-card");
   const resetBtn = document.getElementById("reset-btn");
+  const shareNote = document.getElementById("share-note");
 
-  function uid(prefix) {
-    return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+  async function api(path, options) {
+    const res = await fetch(path, {
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      ...options,
+    });
+    if (!res.ok) throw new Error("Request failed");
+    return res.json();
+  }
+
+  async function refresh(keepEditing) {
+    const data = await api("/api/state");
+    seed = data.catalog;
+    state.tasks = data.tasks;
+    state.repairs = data.repairs;
+    state.inventory = data.inventory;
+    state.punchList = data.punchList || "";
+    state.lastChange = data.lastChange;
+    state.viewer = data.viewer;
+    if (!keepEditing) state.editing = null;
+    renderShareNote();
+  }
+
+  function renderShareNote() {
+    if (!shareNote) return;
+    const last = state.lastChange?.name
+      ? " Last change by " + state.lastChange.name + "."
+      : "";
+    const viewer = state.viewer?.name ? " Signed in as " + state.viewer.name + "." : "";
+    const simulated = state.viewer?.simulated
+      ? " Local preview uses a simulated viewer."
+      : "";
+    shareNote.textContent =
+      "Shared plan for everyone who can open this app." + last + viewer + simulated;
   }
 
   function parseRoute() {
@@ -114,11 +114,12 @@
   }
 
   function counts() {
-    const taskTotal = state.tasks.length;
-    const taskDoneCount = state.tasks.filter((t) => t.status === "done").length;
-    const repairTotal = state.repairs.length;
-    const repairDoneCount = state.repairs.filter((r) => r.status === "Done").length;
-    return { taskTotal, taskDoneCount, repairTotal, repairDoneCount };
+    return {
+      taskTotal: state.tasks.length,
+      taskDoneCount: state.tasks.filter((t) => t.status === "done").length,
+      repairTotal: state.repairs.length,
+      repairDoneCount: state.repairs.filter((r) => r.status === "Done").length,
+    };
   }
 
   function renderProgress() {
@@ -145,10 +146,10 @@
           "<option value='" +
           value +
           "'" +
-          (value === selected ? " selected" : "") +
+          (String(value) === String(selected) ? " selected" : "") +
           ">" +
           value +
-          "</option>"
+          "</option>",
       )
       .join("");
   }
@@ -166,7 +167,7 @@
             o +
             "'>" +
             (o === "ALL" ? "Everyone" : o) +
-            "</button>"
+            "</button>",
         )
         .join("") +
       "</div>"
@@ -180,13 +181,7 @@
       seed.weeks
         .map((w) => {
           const label =
-            "Week " +
-            w.n +
-            " · " +
-            w.start +
-            "–" +
-            w.end +
-            (w.blackout ? " · Blackout" : "");
+            "Week " + w.n + " · " + w.start + "–" + w.end + (w.blackout ? " · Blackout" : "");
           return (
             "<option value='" +
             w.n +
@@ -221,12 +216,7 @@
 
   function taskForm(task, weekNum) {
     const isNew = !task;
-    const current = task || {
-      title: "",
-      owner: "Both",
-      category: "Packing",
-      week: weekNum,
-    };
+    const current = task || { title: "", owner: "Both", category: "Packing", week: weekNum };
     return (
       "<form class='edit-form' data-form='task' data-id='" +
       (task ? task.id : "") +
@@ -249,7 +239,7 @@
             (Number(current.week) === w.n ? " selected" : "") +
             ">Week " +
             w.n +
-            "</option>"
+            "</option>",
         )
         .join("") +
       "</select></label>" +
@@ -284,7 +274,7 @@
       "<label>Gate <select name='gate'>" +
       optionList(
         seed.gates.map((g) => g.id),
-        current.gate
+        current.gate,
       ) +
       "</select></label>" +
       "<label>Materials <select name='materials'>" +
@@ -303,12 +293,7 @@
 
   function inventoryForm(item) {
     const isNew = !item;
-    const current = item || {
-      item: "",
-      decision: "Decide",
-      timing: "",
-      notes: "",
-    };
+    const current = item || { item: "", decision: "Decide", timing: "", notes: "" };
     return (
       "<form class='edit-form' data-form='inventory' data-id='" +
       (item ? item.id : "") +
@@ -398,13 +383,12 @@
 
   function renderWeeks(weekNum) {
     state.selectedWeek = weekNum;
-    saveState();
+    saveUi();
     const week = weekMeta(weekNum);
+    if (!week) return;
     const tasks = state.tasks.filter((t) => Number(t.week) === weekNum);
     const visible =
-      state.ownerFilter === "ALL"
-        ? tasks
-        : tasks.filter((t) => t.owner === state.ownerFilter);
+      state.ownerFilter === "ALL" ? tasks : tasks.filter((t) => t.owner === state.ownerFilter);
     const done = tasks.filter((t) => t.status === "done").length;
 
     main.innerHTML =
@@ -571,7 +555,7 @@
           d +
           "'>" +
           (d === "ALL" ? "All items" : d) +
-          "</button>"
+          "</button>",
       )
       .join("");
     const rows = state.inventory.filter((item) => {
@@ -592,6 +576,7 @@
   }
 
   function render() {
+    if (!seed.weeks.length) return;
     const route = parseRoute();
     if (route.week) state.selectedWeek = route.week;
     document.querySelectorAll(".tabs a").forEach((a) => {
@@ -611,7 +596,12 @@
     return data;
   }
 
-  main.addEventListener("submit", (event) => {
+  async function afterWrite() {
+    await refresh(false);
+    render();
+  }
+
+  main.addEventListener("submit", async (event) => {
     const form = event.target.closest("form[data-form]");
     if (!form) return;
     event.preventDefault();
@@ -622,25 +612,24 @@
     if (kind === "task") {
       if (!data.title) return;
       if (id) {
-        state.tasks = state.tasks.map((task) =>
-          task.id === id
-            ? {
-                ...task,
-                title: data.title,
-                owner: data.owner,
-                category: data.category,
-                week: Number(data.week),
-              }
-            : task
-        );
+        await api("/api/tasks/" + id, {
+          method: "PATCH",
+          body: JSON.stringify({
+            title: data.title,
+            owner: data.owner,
+            category: data.category,
+            week: Number(data.week),
+          }),
+        });
       } else {
-        state.tasks.push({
-          id: uid("task"),
-          title: data.title,
-          owner: data.owner,
-          category: data.category,
-          week: Number(data.week),
-          status: "todo",
+        await api("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify({
+            title: data.title,
+            owner: data.owner,
+            category: data.category,
+            week: Number(data.week),
+          }),
         });
       }
     }
@@ -648,123 +637,90 @@
     if (kind === "repair") {
       if (!data.title) return;
       if (id) {
-        state.repairs = state.repairs.map((repair) =>
-          repair.id === id
-            ? {
-                ...repair,
-                title: data.title,
-                owner: data.owner,
-                gate: data.gate,
-                materials: data.materials,
-                notes: data.notes,
-              }
-            : repair
-        );
-      } else {
-        state.repairs.push({
-          id: uid("repair"),
-          title: data.title,
-          owner: data.owner,
-          gate: data.gate,
-          materials: data.materials,
-          notes: data.notes,
-          status: "Open",
+        await api("/api/repairs/" + id, {
+          method: "PATCH",
+          body: JSON.stringify(data),
         });
+      } else {
+        await api("/api/repairs", { method: "POST", body: JSON.stringify(data) });
       }
     }
 
     if (kind === "inventory") {
       if (!data.item) return;
       if (id) {
-        state.inventory = state.inventory.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                item: data.item,
-                decision: data.decision,
-                timing: data.timing,
-                notes: data.notes,
-              }
-            : item
-        );
-      } else {
-        state.inventory.push({
-          id: uid("item"),
-          item: data.item,
-          decision: data.decision,
-          timing: data.timing,
-          notes: data.notes,
+        await api("/api/inventory/" + id, {
+          method: "PATCH",
+          body: JSON.stringify(data),
         });
+      } else {
+        await api("/api/inventory", { method: "POST", body: JSON.stringify(data) });
       }
     }
 
-    state.editing = null;
-    saveState();
-    render();
+    await afterWrite();
   });
 
-  main.addEventListener("change", (event) => {
+  main.addEventListener("change", async (event) => {
     const t = event.target;
     if (t.id === "week-select") {
       location.hash = "#/week/" + t.value;
       return;
     }
     if (t.matches("[data-task]")) {
-      const id = t.getAttribute("data-task");
-      state.tasks = state.tasks.map((task) =>
-        task.id === id ? { ...task, status: t.checked ? "done" : "todo" } : task
-      );
-      saveState();
-      render();
+      await api("/api/tasks/" + t.getAttribute("data-task"), {
+        method: "PATCH",
+        body: JSON.stringify({ status: t.checked ? "done" : "todo" }),
+      });
+      await afterWrite();
     }
     if (t.matches("[data-repair]")) {
-      const id = t.getAttribute("data-repair");
-      state.repairs = state.repairs.map((repair) =>
-        repair.id === id ? { ...repair, status: t.checked ? "Done" : "Open" } : repair
-      );
-      saveState();
-      render();
+      await api("/api/repairs/" + t.getAttribute("data-repair"), {
+        method: "PATCH",
+        body: JSON.stringify({ status: t.checked ? "Done" : "Open" }),
+      });
+      await afterWrite();
     }
     if (t.matches("[data-item]")) {
-      const id = t.getAttribute("data-item");
-      state.inventory = state.inventory.map((item) =>
-        item.id === id ? { ...item, decision: t.value } : item
-      );
-      saveState();
-      render();
-    }
-    if (t.id === "punch-list") {
-      state.punchList = t.value;
-      saveState();
+      await api("/api/inventory/" + t.getAttribute("data-item"), {
+        method: "PATCH",
+        body: JSON.stringify({ decision: t.value }),
+      });
+      await afterWrite();
     }
   });
 
   main.addEventListener("input", (event) => {
-    if (event.target.id === "punch-list") {
-      state.punchList = event.target.value;
-      saveState();
-    }
+    if (event.target.id !== "punch-list") return;
+    state.punchList = event.target.value;
+    clearTimeout(punchTimer);
+    punchTimer = setTimeout(() => {
+      api("/api/punch", {
+        method: "PUT",
+        body: JSON.stringify({ punchList: state.punchList }),
+      }).catch(() => undefined);
+    }, 400);
   });
 
-  main.addEventListener("click", (event) => {
+  main.addEventListener("click", async (event) => {
     const owner = event.target.closest("[data-owner]");
     if (owner) {
       state.ownerFilter = owner.getAttribute("data-owner");
-      saveState();
+      saveUi();
       render();
       return;
     }
     const gate = event.target.closest("[data-gate]");
     if (gate) {
       state.repairGateFilter = gate.getAttribute("data-gate");
-      saveState();
+      saveUi();
       render();
       return;
     }
     const decision = event.target.closest("[data-decision]");
     if (decision) {
       state.inventoryFilter = decision.getAttribute("data-decision");
-      saveState();
+      saveUi();
       render();
       return;
     }
@@ -782,14 +738,10 @@
       const kind = del.getAttribute("data-delete");
       const id = del.getAttribute("data-id");
       if (!confirm("Delete this item?")) return;
-      if (kind === "task") state.tasks = state.tasks.filter((task) => task.id !== id);
-      if (kind === "repair") state.repairs = state.repairs.filter((repair) => repair.id !== id);
-      if (kind === "inventory") {
-        state.inventory = state.inventory.filter((item) => item.id !== id);
-      }
-      state.editing = null;
-      saveState();
-      render();
+      const path =
+        kind === "task" ? "/api/tasks/" : kind === "repair" ? "/api/repairs/" : "/api/inventory/";
+      await api(path + id, { method: "DELETE" });
+      await afterWrite();
       return;
     }
     if (event.target.closest("[data-cancel]")) {
@@ -798,20 +750,34 @@
     }
   });
 
-  resetBtn.addEventListener("click", () => {
+  resetBtn.addEventListener("click", async () => {
     if (!confirm("Reset check-offs, edits, and added items to the original plan?")) return;
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(LEGACY_KEY);
-    state = defaultState();
+    await api("/api/reset", { method: "POST", body: "{}" });
     location.hash = "#/week/1";
-    render();
+    await afterWrite();
   });
 
   window.addEventListener("hashchange", render);
 
-  if (!location.hash) {
-    location.hash = "#/week/" + (state.selectedWeek || 1);
-  } else {
-    render();
+  async function boot() {
+    try {
+      await refresh(false);
+      if (!location.hash) location.hash = "#/week/" + (state.selectedWeek || 1);
+      else render();
+      pollTimer = setInterval(async () => {
+        if (state.editing) return;
+        if (document.activeElement && document.activeElement.id === "punch-list") return;
+        try {
+          await refresh(true);
+          render();
+        } catch (err) {
+          /* keep the last good view */
+        }
+      }, 4000);
+    } catch (err) {
+      main.innerHTML = "<p class='banner'>Could not load the shared plan. Refresh to try again.</p>";
+    }
   }
+
+  boot();
 })();

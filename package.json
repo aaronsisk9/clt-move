@@ -1,9 +1,17 @@
 {
   "name": "clt-move",
   "private": true,
-  "description": "Lightweight tracker for Aaron and Alley's Sevierville to Charlotte move",
+  "description": "Shared tracker for Aaron and Alley's Sevierville to Charlotte move",
   "scripts": {
-    "start": "python3 -m http.server 4173 --bind 127.0.0.1",
-    "build": "node -e \"require('fs').accessSync('index.html'); require('fs').accessSync('js/app.js'); require('fs').accessSync('js/seed.js'); require('fs').accessSync('css/styles.css'); console.log('static site ready')\""
+    "dev": "next dev --hostname 127.0.0.1 --port 4173",
+    "start": "next start --hostname 127.0.0.1 --port 4173",
+    "build": "next build && node scripts/migrate.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
