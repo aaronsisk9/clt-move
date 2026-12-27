@@ -1,0 +1,17 @@
+{
+  "name": "clt-move",
+  "private": true,
+  "description": "Shared tracker for Aaron and Alley's Sevierville to Charlotte move",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 4173",
+    "start": "next start --hostname 127.0.0.1 --port 4173",
+    "build": "next build && node scripts/migrate.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
