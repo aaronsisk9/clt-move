@@ -493,7 +493,7 @@
       "<div class='plan-grid'>" +
       "<article class='plan-card'><h3>Staging hub</h3><p>Use the 12×12 spare bedroom with Keep / Sell / Donate zones. Guest room stays empty unless that room overflows.</p></article>" +
       "<article class='plan-card'><h3>Move, then list</h3><p>Move out first. Hold cosmetic repairs for an empty-house sprint with Dave H., then list the Sevierville home.</p></article>" +
-      "<article class='plan-card'><h3>Furniture rule of thumb</h3><p>Move bedrooms, gym, and non-desk office pieces. Donate most of the living room and the office desk. Decide dining, tables, cabinets, and shelving case by case. Shed tools and the mower are on the Shed tab.</p></article>" +
+      "<article class='plan-card'><h3>Furniture rule of thumb</h3><p>Move bedrooms, gym, and non-desk office pieces. Donate most of the living room and the office desk. Dining is Move vs Sell. Tables, cabinets, and shelving each have separate move, sell, and donate lines. Shed tools and the mower are on the Shed tab.</p></article>" +
       "</div>"
     );
   }
@@ -617,8 +617,8 @@
     const heading = place === "shed" ? "Shed" : "Furniture";
     const blurb =
       place === "shed"
-        ? "Outdoor storage building items, tools, and the zero-turn mower. Sort on mild dry days in Feb–Mar. Keep the zero-turn until near closing."
-        : "Move bedrooms, gym, non-desk office, and household furniture. Donate living room majority and the office desk. Dining, tables, cabinets, and shelving stay case by case.";
+        ? "Keep, sell, and donate shed items on separate lines, plus tools and the zero-turn mower. Sort on mild dry days in Feb–Mar. Keep the zero-turn until near closing."
+        : "Move bedrooms, gym, non-desk office, and household furniture. Donate living room majority and the office desk. Dining is Move vs Sell. Tables, cabinets, and shelving each have separate move, sell, and donate lines.";
 
     main.innerHTML =
       "<section class='panel'><div class='week-head'><div><h2>" +
