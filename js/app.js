@@ -1,18 +1,11 @@
 (function () {
-  const STORAGE_KEY = "clt-move-tracker-v1";
+  const STORAGE_KEY = "clt-move-tracker-v2";
+  const LEGACY_KEY = "clt-move-tracker-v1";
   const seed = window.MOVE_SEED;
 
-  const defaultState = () => ({
-    simpleMode: false,
-    selectedWeek: currentWeekNumber(),
-    ownerFilter: "ALL",
-    repairGateFilter: "ALL",
-    inventoryFilter: "ALL",
-    punchList: "",
-    tasks: Object.fromEntries(seed.tasks.map((t) => [t.id, t.status])),
-    repairs: Object.fromEntries(seed.repairs.map((r) => [r.id, r.status])),
-    inventory: Object.fromEntries(seed.inventory.map((i) => [i.id, i.decision])),
-  });
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
 
   function currentWeekNumber() {
     const today = new Date();
@@ -24,34 +17,85 @@
     return Math.min(18, Math.max(1, Math.floor(diff / 7) + 1));
   }
 
+  function defaultState() {
+    return {
+      selectedWeek: currentWeekNumber(),
+      ownerFilter: "ALL",
+      repairGateFilter: "ALL",
+      inventoryFilter: "ALL",
+      punchList: "",
+      editing: null,
+      tasks: clone(seed.tasks),
+      repairs: clone(seed.repairs),
+      inventory: clone(seed.inventory),
+    };
+  }
+
+  function migrateLegacy(saved) {
+    const next = defaultState();
+    next.selectedWeek = saved.selectedWeek || next.selectedWeek;
+    next.ownerFilter = saved.ownerFilter === "FOCUS" ? "ALL" : saved.ownerFilter || "ALL";
+    next.repairGateFilter = saved.repairGateFilter || "ALL";
+    next.inventoryFilter = saved.inventoryFilter || "ALL";
+    next.punchList = saved.punchList || "";
+    if (saved.tasks && !Array.isArray(saved.tasks)) {
+      next.tasks = next.tasks.map((task) => ({
+        ...task,
+        status: saved.tasks[task.id] || task.status,
+      }));
+    }
+    if (saved.repairs && !Array.isArray(saved.repairs)) {
+      next.repairs = next.repairs.map((repair) => ({
+        ...repair,
+        status: saved.repairs[repair.id] || repair.status,
+      }));
+    }
+    if (saved.inventory && !Array.isArray(saved.inventory)) {
+      next.inventory = next.inventory.map((item) => ({
+        ...item,
+        decision: saved.inventory[item.id] || item.decision,
+      }));
+    }
+    return next;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
-      const saved = JSON.parse(raw);
-      const base = defaultState();
-      return {
-        ...base,
-        ...saved,
-        tasks: { ...base.tasks, ...(saved.tasks || {}) },
-        repairs: { ...base.repairs, ...(saved.repairs || {}) },
-        inventory: { ...base.inventory, ...(saved.inventory || {}) },
-      };
+      if (raw) {
+        const saved = JSON.parse(raw);
+        const base = defaultState();
+        return {
+          ...base,
+          ...saved,
+          editing: null,
+          tasks: Array.isArray(saved.tasks) ? saved.tasks : base.tasks,
+          repairs: Array.isArray(saved.repairs) ? saved.repairs : base.repairs,
+          inventory: Array.isArray(saved.inventory) ? saved.inventory : base.inventory,
+        };
+      }
+      const legacy = localStorage.getItem(LEGACY_KEY);
+      if (legacy) return migrateLegacy(JSON.parse(legacy));
+      return defaultState();
     } catch (err) {
       return defaultState();
     }
   }
 
   function saveState() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const payload = { ...state, editing: null };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }
 
   let state = loadState();
 
   const main = document.getElementById("main");
   const progressCard = document.getElementById("progress-card");
-  const simpleToggle = document.getElementById("simple-toggle");
   const resetBtn = document.getElementById("reset-btn");
+
+  function uid(prefix) {
+    return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+  }
 
   function parseRoute() {
     const hash = (location.hash || "#/weeks").replace(/^#/, "");
@@ -62,7 +106,6 @@
     }
     if (parts[0] === "repairs") return { tab: "repairs" };
     if (parts[0] === "inventory") return { tab: "inventory" };
-    if (parts[0] === "simple") return { tab: "simple" };
     return { tab: "weeks", week: state.selectedWeek || 1 };
   }
 
@@ -70,25 +113,17 @@
     return seed.weeks.find((w) => w.n === n);
   }
 
-  function taskDone(id) {
-    return state.tasks[id] === "done";
-  }
-
-  function repairDone(id) {
-    return state.repairs[id] === "Done";
-  }
-
   function counts() {
-    const taskTotal = seed.tasks.length;
-    const taskDoneCount = seed.tasks.filter((t) => taskDone(t.id)).length;
-    const repairTotal = seed.repairs.length;
-    const repairDoneCount = seed.repairs.filter((r) => repairDone(r.id)).length;
+    const taskTotal = state.tasks.length;
+    const taskDoneCount = state.tasks.filter((t) => t.status === "done").length;
+    const repairTotal = state.repairs.length;
+    const repairDoneCount = state.repairs.filter((r) => r.status === "Done").length;
     return { taskTotal, taskDoneCount, repairTotal, repairDoneCount };
   }
 
   function renderProgress() {
     const c = counts();
-    const pct = Math.round((c.taskDoneCount / c.taskTotal) * 100);
+    const pct = c.taskTotal ? Math.round((c.taskDoneCount / c.taskTotal) * 100) : 0;
     progressCard.innerHTML =
       "<strong>" +
       c.taskDoneCount +
@@ -103,12 +138,19 @@
       "%'></i></div>";
   }
 
-  function setSimple(on) {
-    state.simpleMode = on;
-    document.body.classList.toggle("simple", on);
-    simpleToggle.setAttribute("aria-pressed", on ? "true" : "false");
-    simpleToggle.textContent = on ? "Exit Simple Mode" : "Simple Mode";
-    saveState();
+  function optionList(values, selected) {
+    return values
+      .map(
+        (value) =>
+          "<option value='" +
+          value +
+          "'" +
+          (value === selected ? " selected" : "") +
+          ">" +
+          value +
+          "</option>"
+      )
+      .join("");
   }
 
   function ownerChips(active) {
@@ -131,11 +173,181 @@
     );
   }
 
-  function taskCard(task, simple) {
-    const done = taskDone(task.id);
+  function weekSelector(weekNum) {
     return (
-      "<label class='task" +
+      "<label class='week-select-wrap'>Week " +
+      "<select id='week-select' aria-label='Select week'>" +
+      seed.weeks
+        .map((w) => {
+          const label =
+            "Week " +
+            w.n +
+            " · " +
+            w.start +
+            "–" +
+            w.end +
+            (w.blackout ? " · Blackout" : "");
+          return (
+            "<option value='" +
+            w.n +
+            "'" +
+            (w.n === weekNum ? " selected" : "") +
+            ">" +
+            label +
+            "</option>"
+          );
+        })
+        .join("") +
+      "</select></label>"
+    );
+  }
+
+  function actionButtons(kind, id) {
+    return (
+      "<div class='row-actions'>" +
+      "<button type='button' class='text-btn' data-edit='" +
+      kind +
+      "' data-id='" +
+      id +
+      "'>Edit</button>" +
+      "<button type='button' class='text-btn danger' data-delete='" +
+      kind +
+      "' data-id='" +
+      id +
+      "'>Delete</button>" +
+      "</div>"
+    );
+  }
+
+  function taskForm(task, weekNum) {
+    const isNew = !task;
+    const current = task || {
+      title: "",
+      owner: "Both",
+      category: "Packing",
+      week: weekNum,
+    };
+    return (
+      "<form class='edit-form' data-form='task' data-id='" +
+      (task ? task.id : "") +
+      "'>" +
+      "<label>Task <input name='title' type='text' required maxlength='180' /></label>" +
+      "<div class='form-grid'>" +
+      "<label>Owner <select name='owner'>" +
+      optionList(seed.owners, current.owner) +
+      "</select></label>" +
+      "<label>Category <select name='category'>" +
+      optionList(seed.categories, current.category) +
+      "</select></label>" +
+      "<label>Week <select name='week'>" +
+      seed.weeks
+        .map(
+          (w) =>
+            "<option value='" +
+            w.n +
+            "'" +
+            (Number(current.week) === w.n ? " selected" : "") +
+            ">Week " +
+            w.n +
+            "</option>"
+        )
+        .join("") +
+      "</select></label>" +
+      "</div>" +
+      "<div class='form-actions'>" +
+      "<button type='submit' class='btn primary'>" +
+      (isNew ? "Add task" : "Save task") +
+      "</button>" +
+      (isNew ? "" : "<button type='button' class='btn' data-cancel>Cancel</button>") +
+      "</div></form>"
+    );
+  }
+
+  function repairForm(repair) {
+    const isNew = !repair;
+    const current = repair || {
+      title: "",
+      owner: "GC",
+      gate: "Mild Weather",
+      materials: "Verify",
+      notes: "",
+    };
+    return (
+      "<form class='edit-form' data-form='repair' data-id='" +
+      (repair ? repair.id : "") +
+      "'>" +
+      "<label>Repair <input name='title' type='text' required maxlength='180' /></label>" +
+      "<div class='form-grid'>" +
+      "<label>Owner <select name='owner'>" +
+      optionList(seed.owners, current.owner) +
+      "</select></label>" +
+      "<label>Gate <select name='gate'>" +
+      optionList(
+        seed.gates.map((g) => g.id),
+        current.gate
+      ) +
+      "</select></label>" +
+      "<label>Materials <select name='materials'>" +
+      optionList(seed.materials, current.materials) +
+      "</select></label>" +
+      "</div>" +
+      "<label>Notes <input name='notes' type='text' maxlength='240' /></label>" +
+      "<div class='form-actions'>" +
+      "<button type='submit' class='btn primary'>" +
+      (isNew ? "Add repair" : "Save repair") +
+      "</button>" +
+      (isNew ? "" : "<button type='button' class='btn' data-cancel>Cancel</button>") +
+      "</div></form>"
+    );
+  }
+
+  function inventoryForm(item) {
+    const isNew = !item;
+    const current = item || {
+      item: "",
+      decision: "Decide",
+      timing: "",
+      notes: "",
+    };
+    return (
+      "<form class='edit-form' data-form='inventory' data-id='" +
+      (item ? item.id : "") +
+      "'>" +
+      "<label>Item <input name='item' type='text' required maxlength='180' /></label>" +
+      "<div class='form-grid'>" +
+      "<label>Decision <select name='decision'>" +
+      optionList(seed.decisions, current.decision) +
+      "</select></label>" +
+      "<label>Timing <input name='timing' type='text' maxlength='80' /></label>" +
+      "</div>" +
+      "<label>Notes <input name='notes' type='text' maxlength='240' /></label>" +
+      "<div class='form-actions'>" +
+      "<button type='submit' class='btn primary'>" +
+      (isNew ? "Add item" : "Save item") +
+      "</button>" +
+      (isNew ? "" : "<button type='button' class='btn' data-cancel>Cancel</button>") +
+      "</div></form>"
+    );
+  }
+
+  function fillForm(form, record) {
+    if (!form || !record) return;
+    Object.keys(record).forEach((key) => {
+      const field = form.elements.namedItem(key);
+      if (field && "value" in field) field.value = record[key];
+    });
+  }
+
+  function taskCard(task) {
+    if (state.editing && state.editing.kind === "task" && state.editing.id === task.id) {
+      return taskForm(task, task.week);
+    }
+    const done = task.status === "done";
+    return (
+      "<article class='task" +
       (done ? " done" : "") +
+      "' data-task-id='" +
+      task.id +
       "'>" +
       "<input class='check' type='checkbox' data-task='" +
       task.id +
@@ -144,34 +356,43 @@
       " />" +
       "<div><p class='title'></p><div class='tags'>" +
       "<span class='tag owner-" +
-      task.owner.replace(/\s+/g, "-") +
+      String(task.owner).replace(/\s+/g, "-") +
       "'>" +
       task.owner +
       "</span>" +
-      (simple ? "" : "<span class='tag'>" + task.category + "</span>") +
-      (simple ? "<span class='tag'>Week " + task.week + "</span>" : "") +
-      "</div></div></label>"
+      "<span class='tag'>" +
+      task.category +
+      "</span></div>" +
+      actionButtons("task", task.id) +
+      "</div></article>"
     );
   }
 
   function fillTitles(root) {
-    root.querySelectorAll("[data-task]").forEach((input) => {
-      const task = seed.tasks.find((t) => t.id === input.getAttribute("data-task"));
-      const title = input.closest(".task").querySelector(".title");
-      title.textContent = task.title;
+    root.querySelectorAll("[data-task-id]").forEach((card) => {
+      const task = state.tasks.find((t) => t.id === card.getAttribute("data-task-id"));
+      if (task) card.querySelector(".title").textContent = task.title;
     });
-    root.querySelectorAll("[data-repair]").forEach((input) => {
-      const repair = seed.repairs.find((r) => r.id === input.getAttribute("data-repair"));
-      const card = input.closest(".repair");
+    root.querySelectorAll("[data-repair-id]").forEach((card) => {
+      const repair = state.repairs.find((r) => r.id === card.getAttribute("data-repair-id"));
+      if (!repair) return;
       card.querySelector(".title").textContent = repair.title;
-      card.querySelector(".notes").textContent = repair.notes;
+      card.querySelector(".notes").textContent = repair.notes || "";
     });
-    root.querySelectorAll("[data-item]").forEach((sel) => {
-      const item = seed.inventory.find((i) => i.id === sel.getAttribute("data-item"));
-      const card = sel.closest(".inv");
+    root.querySelectorAll("[data-inv]").forEach((card) => {
+      const item = state.inventory.find((i) => i.id === card.getAttribute("data-inv"));
+      if (!item) return;
       card.querySelector(".title").textContent = item.item;
-      card.querySelector(".notes").textContent = item.notes;
-      card.querySelector(".timing").textContent = item.timing;
+      card.querySelector(".notes").textContent = item.notes || "";
+      card.querySelector(".timing").textContent = item.timing || "";
+    });
+    root.querySelectorAll("form[data-form]").forEach((form) => {
+      const kind = form.getAttribute("data-form");
+      const id = form.getAttribute("data-id");
+      if (!id) return;
+      if (kind === "task") fillForm(form, state.tasks.find((t) => t.id === id));
+      if (kind === "repair") fillForm(form, state.repairs.find((r) => r.id === id));
+      if (kind === "inventory") fillForm(form, state.inventory.find((i) => i.id === id));
     });
   }
 
@@ -179,41 +400,22 @@
     state.selectedWeek = weekNum;
     saveState();
     const week = weekMeta(weekNum);
-    const tasks = seed.tasks.filter((t) => t.week === weekNum);
+    const tasks = state.tasks.filter((t) => Number(t.week) === weekNum);
     const visible =
       state.ownerFilter === "ALL"
         ? tasks
         : tasks.filter((t) => t.owner === state.ownerFilter);
-    const done = tasks.filter((t) => taskDone(t.id)).length;
-
-    const strip = seed.weeks
-      .map((w) => {
-        const wDone = seed.tasks.filter((t) => t.week === w.n && taskDone(t.id)).length;
-        const wTotal = seed.tasks.filter((t) => t.week === w.n).length;
-        return (
-          "<a class='week-pill" +
-          (w.n === weekNum ? " active" : "") +
-          (w.blackout ? " blackout" : "") +
-          "' href='#/week/" +
-          w.n +
-          "'><span class='week-num'>" +
-          w.n +
-          "</span><small>" +
-          w.start +
-          "</small><small>" +
-          wDone +
-          "/" +
-          wTotal +
-          "</small></a>"
-        );
-      })
-      .join("");
+    const done = tasks.filter((t) => t.status === "done").length;
 
     main.innerHTML =
       "<section class='panel'>" +
-      "<div class='week-strip'>" +
-      strip +
-      "</div>" +
+      "<div class='week-toolbar'>" +
+      weekSelector(weekNum) +
+      "<p class='meta'>" +
+      done +
+      " of " +
+      tasks.length +
+      " done</p></div>" +
       "<div class='week-head'><div><h2>Week " +
       week.n +
       "</h2><p class='meta'>" +
@@ -222,17 +424,16 @@
       week.end +
       ", 2027 · " +
       week.theme +
-      "</p></div><p class='meta'>" +
-      done +
-      " of " +
-      tasks.length +
-      " done</p></div>" +
+      "</p></div></div>" +
       (week.blackout
         ? "<div class='banner'>Blackout March 6–14 is the only pause. Keep packing light and enjoy the time off.</div>"
         : "") +
       ownerChips(state.ownerFilter) +
       "<div class='task-list'>" +
-      visible.map((t) => taskCard(t, false)).join("") +
+      visible.map((t) => taskCard(t)).join("") +
+      "</div>" +
+      "<div class='add-block'><h3>Add a task</h3>" +
+      taskForm(null, weekNum) +
       "</div>" +
       "<div class='week-nav'>" +
       (weekNum > 1
@@ -254,6 +455,36 @@
       "<article class='plan-card'><h3>Move, then list</h3><p>Move out first. Hold cosmetic repairs for an empty-house sprint with the GC, then list the Sevierville home.</p></article>" +
       "<article class='plan-card'><h3>Furniture rule of thumb</h3><p>Move bedrooms, gym, non-desk office, and tools. Donate most of the living room and the office desk. Decide dining, tables, cabinets, and shelving case by case.</p></article>" +
       "</div>"
+    );
+  }
+
+  function repairCard(repair) {
+    if (state.editing && state.editing.kind === "repair" && state.editing.id === repair.id) {
+      return repairForm(repair);
+    }
+    const done = repair.status === "Done";
+    return (
+      "<article class='repair" +
+      (done ? " done" : "") +
+      "' data-repair-id='" +
+      repair.id +
+      "'>" +
+      "<input class='check' type='checkbox' data-repair='" +
+      repair.id +
+      "'" +
+      (done ? " checked" : "") +
+      " />" +
+      "<div><p class='title'></p><p class='notes'></p><div class='tags'><span class='tag owner-" +
+      String(repair.owner).replace(/\s+/g, "-") +
+      "'>" +
+      repair.owner +
+      "</span><span class='tag'>" +
+      repair.materials +
+      "</span><span class='tag'>" +
+      (done ? "Done" : "Open") +
+      "</span></div>" +
+      actionButtons("repair", repair.id) +
+      "</div></article>"
     );
   }
 
@@ -280,35 +511,14 @@
 
     const groups = gates
       .map((gate) => {
-        const items = seed.repairs.filter((r) => r.gate === gate.id);
+        const items = state.repairs.filter((r) => r.gate === gate.id);
         return (
           "<div class='gate'><h3>" +
           gate.label +
           "</h3><p class='meta'>" +
           gate.blurb +
           "</p></div><div class='repair-list'>" +
-          items
-            .map((r) => {
-              const done = repairDone(r.id);
-              return (
-                "<label class='repair" +
-                (done ? " done" : "") +
-                "'><input class='check' type='checkbox' data-repair='" +
-                r.id +
-                "'" +
-                (done ? " checked" : "") +
-                " /><div><p class='title'></p><p class='notes'></p><div class='tags'><span class='tag owner-" +
-                r.owner.replace(/\s+/g, "-") +
-                "'>" +
-                r.owner +
-                "</span><span class='tag'>" +
-                r.materials +
-                "</span><span class='tag'>" +
-                (done ? "Done" : "Open") +
-                "</span></div></div></label>"
-              );
-            })
-            .join("") +
+          items.map((r) => repairCard(r)).join("") +
           "</div>"
         );
       })
@@ -320,11 +530,34 @@
       chips +
       "</div>" +
       groups +
+      "<div class='add-block'><h3>Add a repair</h3>" +
+      repairForm(null) +
+      "</div>" +
       "<div class='punch'><h3>Repair add-on log</h3><p class='meta'>Punch-list items that show up after Week 1.</p><textarea id='punch-list' placeholder='Add notes for the GC…'></textarea></div>" +
       "</section>";
     fillTitles(main);
     const punch = document.getElementById("punch-list");
     punch.value = state.punchList || "";
+  }
+
+  function inventoryCard(item) {
+    if (state.editing && state.editing.kind === "inventory" && state.editing.id === item.id) {
+      return inventoryForm(item);
+    }
+    const decision = item.decision;
+    return (
+      "<article class='inv" +
+      (decision === "Decide" ? " decide" : "") +
+      "' data-inv='" +
+      item.id +
+      "'><div class='inv-row'><div><p class='title'></p><p class='meta timing'></p></div><label>Decision <select data-item='" +
+      item.id +
+      "'>" +
+      optionList(seed.decisions, decision) +
+      "</select></label></div><p class='notes'></p>" +
+      actionButtons("inventory", item.id) +
+      "</article>"
+    );
   }
 
   function renderInventory() {
@@ -341,9 +574,8 @@
           "</button>"
       )
       .join("");
-    const rows = seed.inventory.filter((item) => {
-      const decision = state.inventory[item.id] || item.decision;
-      return state.inventoryFilter === "ALL" || decision === state.inventoryFilter;
+    const rows = state.inventory.filter((item) => {
+      return state.inventoryFilter === "ALL" || item.decision === state.inventoryFilter;
     });
 
     main.innerHTML =
@@ -351,129 +583,153 @@
       "<div class='filters'>" +
       chips +
       "</div><div class='inv-list'>" +
-      rows
-        .map((item) => {
-          const decision = state.inventory[item.id] || item.decision;
-          return (
-            "<article class='inv" +
-            (decision === "Decide" ? " decide" : "") +
-            "' data-inv='" +
-            item.id +
-            "'><div class='inv-row'><div><p class='title'></p><p class='meta timing'></p></div><label>Decision <select data-item='" +
-            item.id +
-            "'>" +
-            seed.decisions
-              .map(
-                (d) =>
-                  "<option value='" +
-                  d +
-                  "'" +
-                  (d === decision ? " selected" : "") +
-                  ">" +
-                  d +
-                  "</option>"
-              )
-              .join("") +
-            "</select></label></div><p class='notes'></p></article>"
-          );
-        })
-        .join("") +
+      rows.map((item) => inventoryCard(item)).join("") +
+      "</div>" +
+      "<div class='add-block'><h3>Add an item</h3>" +
+      inventoryForm(null) +
       "</div></section>";
-    fillTitles(main);
-  }
-
-  function renderSimple() {
-    const weekNum = state.selectedWeek || currentWeekNumber();
-    const week = weekMeta(weekNum);
-    const focusOwners = ["Alley", "Both"];
-    let tasks = seed.tasks.filter((t) => t.week === weekNum);
-    if (state.ownerFilter === "Alley" || state.ownerFilter === "Both") {
-      tasks = tasks.filter((t) => t.owner === state.ownerFilter);
-    } else if (state.ownerFilter === "FOCUS") {
-      tasks = tasks.filter((t) => focusOwners.includes(t.owner));
-    }
-    const openRepairs = seed.repairs.filter((r) => !repairDone(r.id));
-
-    main.innerHTML =
-      "<section class='panel'><div class='simple-bar'>" +
-      "<a class='btn' href='#/week/" +
-      Math.max(1, weekNum - 1) +
-      "'>←</a>" +
-      "<strong>Week " +
-      weekNum +
-      " · " +
-      week.start +
-      " – " +
-      week.end +
-      "</strong>" +
-      "<a class='btn' href='#/week/" +
-      Math.min(18, weekNum + 1) +
-      "'>→</a>" +
-      "<button type='button' class='chip" +
-      (state.ownerFilter === "FOCUS" || state.ownerFilter === "ALL" ? " active" : "") +
-      "' data-owner='FOCUS'>Alley + Both</button>" +
-      "<button type='button' class='chip" +
-      (state.ownerFilter === "Alley" ? " active" : "") +
-      "' data-owner='Alley'>Alley</button>" +
-      "<button type='button' class='chip" +
-      (state.ownerFilter === "ALL" ? " active" : "") +
-      "' data-owner='ALL'>Everyone</button>" +
-      "</div>" +
-      "<div class='week-head'><div><h2>This week’s check-off</h2><p class='meta'>" +
-      week.theme +
-      "</p></div></div>" +
-      (week.blackout
-        ? "<div class='banner'>Blackout week. Only check in if something urgent comes up.</div>"
-        : "") +
-      "<div class='task-list'>" +
-      tasks.map((t) => taskCard(t, true)).join("") +
-      "</div>" +
-      "<div class='gate'><h3>Open repairs</h3></div><div class='repair-list'>" +
-      openRepairs
-        .map((r) => {
-          return (
-            "<label class='repair'><input class='check' type='checkbox' data-repair='" +
-            r.id +
-            "' /><div><p class='title'></p><p class='notes'></p><div class='tags'><span class='tag'>" +
-            r.gate +
-            "</span></div></div></label>"
-          );
-        })
-        .join("") +
-      "</div>" +
-      "<p class='meta'><a href='#/repairs'>See every repair gate</a> · <a href='#/inventory'>Furniture decisions</a></p>" +
-      "</section>";
     fillTitles(main);
   }
 
   function render() {
     const route = parseRoute();
     if (route.week) state.selectedWeek = route.week;
-    setSimple(state.simpleMode || route.tab === "simple");
     document.querySelectorAll(".tabs a").forEach((a) => {
-      a.classList.toggle("active", a.getAttribute("data-tab") === (route.tab === "simple" ? "weeks" : route.tab));
+      a.classList.toggle("active", a.getAttribute("data-tab") === route.tab);
     });
     renderProgress();
     if (route.tab === "repairs") renderRepairs();
     else if (route.tab === "inventory") renderInventory();
-    else if (state.simpleMode) renderSimple();
     else renderWeeks(state.selectedWeek || 1);
   }
 
+  function readForm(form) {
+    const data = {};
+    Array.from(form.elements).forEach((field) => {
+      if (field.name) data[field.name] = field.value.trim();
+    });
+    return data;
+  }
+
+  main.addEventListener("submit", (event) => {
+    const form = event.target.closest("form[data-form]");
+    if (!form) return;
+    event.preventDefault();
+    const kind = form.getAttribute("data-form");
+    const id = form.getAttribute("data-id");
+    const data = readForm(form);
+
+    if (kind === "task") {
+      if (!data.title) return;
+      if (id) {
+        state.tasks = state.tasks.map((task) =>
+          task.id === id
+            ? {
+                ...task,
+                title: data.title,
+                owner: data.owner,
+                category: data.category,
+                week: Number(data.week),
+              }
+            : task
+        );
+      } else {
+        state.tasks.push({
+          id: uid("task"),
+          title: data.title,
+          owner: data.owner,
+          category: data.category,
+          week: Number(data.week),
+          status: "todo",
+        });
+      }
+    }
+
+    if (kind === "repair") {
+      if (!data.title) return;
+      if (id) {
+        state.repairs = state.repairs.map((repair) =>
+          repair.id === id
+            ? {
+                ...repair,
+                title: data.title,
+                owner: data.owner,
+                gate: data.gate,
+                materials: data.materials,
+                notes: data.notes,
+              }
+            : repair
+        );
+      } else {
+        state.repairs.push({
+          id: uid("repair"),
+          title: data.title,
+          owner: data.owner,
+          gate: data.gate,
+          materials: data.materials,
+          notes: data.notes,
+          status: "Open",
+        });
+      }
+    }
+
+    if (kind === "inventory") {
+      if (!data.item) return;
+      if (id) {
+        state.inventory = state.inventory.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                item: data.item,
+                decision: data.decision,
+                timing: data.timing,
+                notes: data.notes,
+              }
+            : item
+        );
+      } else {
+        state.inventory.push({
+          id: uid("item"),
+          item: data.item,
+          decision: data.decision,
+          timing: data.timing,
+          notes: data.notes,
+        });
+      }
+    }
+
+    state.editing = null;
+    saveState();
+    render();
+  });
+
   main.addEventListener("change", (event) => {
     const t = event.target;
+    if (t.id === "week-select") {
+      location.hash = "#/week/" + t.value;
+      return;
+    }
     if (t.matches("[data-task]")) {
-      state.tasks[t.getAttribute("data-task")] = t.checked ? "done" : "todo";
+      const id = t.getAttribute("data-task");
+      state.tasks = state.tasks.map((task) =>
+        task.id === id ? { ...task, status: t.checked ? "done" : "todo" } : task
+      );
       saveState();
       render();
     }
     if (t.matches("[data-repair]")) {
-      state.repairs[t.getAttribute("data-repair")] = t.checked ? "Done" : "Open";
+      const id = t.getAttribute("data-repair");
+      state.repairs = state.repairs.map((repair) =>
+        repair.id === id ? { ...repair, status: t.checked ? "Done" : "Open" } : repair
+      );
       saveState();
       render();
     }
     if (t.matches("[data-item]")) {
-      state.inventory[t.getAttribute("data-item")] = t.value;
+      const id = t.getAttribute("data-item");
+      state.inventory = state.inventory.map((item) =>
+        item.id === id ? { ...item, decision: t.value } : item
+      );
       saveState();
       render();
     }
@@ -496,33 +752,56 @@
       state.ownerFilter = owner.getAttribute("data-owner");
       saveState();
       render();
+      return;
     }
     const gate = event.target.closest("[data-gate]");
     if (gate) {
       state.repairGateFilter = gate.getAttribute("data-gate");
       saveState();
       render();
+      return;
     }
     const decision = event.target.closest("[data-decision]");
     if (decision) {
       state.inventoryFilter = decision.getAttribute("data-decision");
       saveState();
       render();
+      return;
+    }
+    const edit = event.target.closest("[data-edit]");
+    if (edit) {
+      state.editing = {
+        kind: edit.getAttribute("data-edit"),
+        id: edit.getAttribute("data-id"),
+      };
+      render();
+      return;
+    }
+    const del = event.target.closest("[data-delete]");
+    if (del) {
+      const kind = del.getAttribute("data-delete");
+      const id = del.getAttribute("data-id");
+      if (!confirm("Delete this item?")) return;
+      if (kind === "task") state.tasks = state.tasks.filter((task) => task.id !== id);
+      if (kind === "repair") state.repairs = state.repairs.filter((repair) => repair.id !== id);
+      if (kind === "inventory") {
+        state.inventory = state.inventory.filter((item) => item.id !== id);
+      }
+      state.editing = null;
+      saveState();
+      render();
+      return;
+    }
+    if (event.target.closest("[data-cancel]")) {
+      state.editing = null;
+      render();
     }
   });
 
-  simpleToggle.addEventListener("click", () => {
-    const next = !state.simpleMode;
-    if (next && state.ownerFilter === "ALL") state.ownerFilter = "FOCUS";
-    if (!next && state.ownerFilter === "FOCUS") state.ownerFilter = "ALL";
-    setSimple(next);
-    if (next) location.hash = "#/week/" + (state.selectedWeek || 1);
-    render();
-  });
-
   resetBtn.addEventListener("click", () => {
-    if (!confirm("Reset check-offs and decisions to the original plan?")) return;
+    if (!confirm("Reset check-offs, edits, and added items to the original plan?")) return;
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_KEY);
     state = defaultState();
     location.hash = "#/week/1";
     render();

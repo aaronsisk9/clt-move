@@ -13,7 +13,6 @@
   --line: #d8cfbe;
   --shadow: 0 10px 30px rgba(44, 71, 56, 0.08);
   --radius: 18px;
-  --simple: 0;
 }
 
 * {
@@ -131,31 +130,18 @@ h1 span {
   background: linear-gradient(90deg, var(--pine), #6b8f71);
 }
 
-.mode-toggle,
 .btn,
 .chip,
-.week-pill,
 .tabs a {
   font: inherit;
 }
 
-.mode-toggle,
 .btn {
   border: 0;
   border-radius: 999px;
   padding: 12px 18px;
   cursor: pointer;
   font-weight: 800;
-}
-
-.mode-toggle {
-  background: var(--pine);
-  color: #f7f2e8;
-  align-self: center;
-}
-
-.mode-toggle[aria-pressed="true"] {
-  background: var(--clay);
 }
 
 .tabs {
@@ -193,44 +179,26 @@ main {
   padding: 22px;
 }
 
-.week-strip {
+.week-toolbar {
   display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 12px;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
 }
 
-.week-pill {
-  flex: 0 0 auto;
-  text-decoration: none;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  min-width: 72px;
-  padding: 8px 10px;
-  text-align: center;
+.week-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  color: var(--pine);
 }
 
-.week-pill small {
-  display: block;
-  color: var(--muted);
-  font-size: 0.7rem;
-}
-
-.week-pill.active {
-  background: var(--pine);
-  color: #f7f2e8;
-  border-color: var(--pine);
-}
-
-.week-pill.active small {
-  color: #d5e0d2;
-}
-
-.week-pill.blackout {
-  outline: 2px solid var(--clay);
+.week-select-wrap select {
+  min-width: min(100%, 320px);
+  font-weight: 700;
 }
 
 .week-head {
@@ -301,6 +269,50 @@ main {
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 14px;
+}
+
+.row-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.add-block {
+  margin-top: 22px;
+  padding-top: 8px;
+}
+
+.edit-form {
+  display: grid;
+  gap: 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+}
+
+.edit-form label {
+  display: grid;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--pine);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.form-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.edit-form input,
+.edit-form select {
+  width: 100%;
 }
 
 .task.done,
@@ -480,38 +492,8 @@ input[type="text"] {
   cursor: pointer;
 }
 
-body.simple .week-strip,
-body.simple .plan-grid {
-  display: none;
-}
-
-body.simple .task,
-body.simple .repair {
-  padding: 18px;
-}
-
-body.simple .check {
-  width: 36px;
-  height: 36px;
-}
-
-body.simple .title {
-  font-size: 1.15rem;
-}
-
-body.simple .top {
-  padding-bottom: 0;
-}
-
-.simple-bar {
-  display: none;
-}
-
-body.simple .simple-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
+.text-btn.danger {
+  color: #8a2f2f;
 }
 
 @media (max-width: 760px) {
@@ -526,8 +508,10 @@ body.simple .simple-bar {
   .top,
   .top-actions,
   .week-head,
+  .week-toolbar,
   .foot {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .progress-card {

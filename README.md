@@ -10,4 +10,4 @@ npm start
 
 Then visit http://127.0.0.1:4173.
 
-Check-offs and inventory decisions persist in `localStorage`. Use **Reset to plan** to restore the seeded backup.
+Pick a week from the dropdown. Add, edit, or delete tasks, repairs, and inventory items. Check-offs and list changes persist in `localStorage`. Use **Reset to plan** to restore the seeded backup.

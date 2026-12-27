@@ -134,4 +134,6 @@ window.MOVE_SEED = {
   ],
   decisions: ["Move", "Sell", "Donate", "Decide", "Consolidate", "Empty"],
   owners: ["Aaron", "Alley", "Both", "Tree Crew", "GC"],
+  categories: ["Packing", "Admin", "Sell/Donate", "Staging", "Shed", "Repair"],
+  materials: ["Materials On Hand", "Verify", "Separate Crew"],
 };
